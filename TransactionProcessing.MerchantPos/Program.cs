@@ -49,6 +49,10 @@ try
         .AddCommandLine(args);
 
     builder.WebHost.ConfigureTransactionProcessingHttps();
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ListenAnyIP(9600, listenOptions => listenOptions.UseHttps());
+    });
 
     builder.Host.UseNLog();
     builder.Host.UseWindowsService();

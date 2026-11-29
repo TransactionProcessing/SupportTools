@@ -57,7 +57,13 @@ try
         .AddCommandLine(args);
 
     builder.WebHost.UseConfiguration(builder.Configuration);
+
+
     builder.WebHost.ConfigureTransactionProcessingHttps();
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ListenAnyIP(9601, listenOptions => listenOptions.UseHttps());
+    });
 
     var frameworkLoggingOptions = builder.Configuration
         .GetSection(FrameworkLoggingOptions.SectionName)

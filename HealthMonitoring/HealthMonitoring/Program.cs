@@ -27,6 +27,9 @@ builder.Configuration
     .AddEnvironmentVariables();
 
 builder.WebHost.ConfigureTransactionProcessingHttps();
+builder.WebHost.ConfigureKestrel(options => {
+    options.ListenAnyIP(9620, listenOptions => listenOptions.UseHttps());
+});
 
 builder.Services.AddSingleton(new InitializationOptions
 {
