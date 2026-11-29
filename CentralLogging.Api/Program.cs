@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using TransactionProcessing.CertificateDefaults;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddSimpleConsole(options =>
@@ -39,8 +40,9 @@ builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
 builder.Services.AddWindowsService(options => options.ServiceName = "Central Logging API");
-String listenUrls = builder.Configuration["Urls"] ?? "http://127.0.0.1:7100";
+String listenUrls = builder.Configuration["Urls"] ?? "https://localhost:7100";
 builder.WebHost.UseUrls(listenUrls);
+builder.WebHost.ConfigureTransactionProcessingHttps();
 
 String? configuredConnectionString = builder.Configuration.GetConnectionString("CentralLogs");
 if (String.IsNullOrWhiteSpace(configuredConnectionString))

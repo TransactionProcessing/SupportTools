@@ -3,7 +3,7 @@
   "profiles": {
     "MerchantFileProcessor": {
       "commandName": "Project",
-      "applicationUrl": "http://localhost:5099",
+      "applicationUrl": "https://localhost:5099",
       "dotnetRunMessages": true,
       "environmentVariables": {
         "DOTNET_ENVIRONMENT": "Development"

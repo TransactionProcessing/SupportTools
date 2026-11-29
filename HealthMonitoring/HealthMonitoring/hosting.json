@@ -1,4 +1,4 @@
 {
-  "Urls": "http://*:9620",
+  "Urls": "https://*:9620",
   "AllowedHosts": "*"
 }

@@ -20,6 +20,7 @@
 	  <PackageReference Include="TransactionProcessing.UnionResults" Version="2026.11.7" />
 	  <PackageReference Include="TransactionProcessorACL.DataTransferObjects" Version="2026.10.3.193" />
     <PackageReference Include="AspNetCore.HealthChecks.UI.Client" Version="9.0.0" />
+    <PackageReference Include="TransactionProcessing.CertificateDefaults" Version="2026.11.9" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\HealthMonitoring\HealthMonitoring.Client\HealthMonitoring.Client.csproj" />

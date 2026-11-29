@@ -6,7 +6,7 @@ namespace HealthMonitoring.Client;
 
 public sealed class HealthMonitoringRegistrationConfiguration
 {
-    public Uri MonitoringServerUrl { get; set; } = new("http://localhost:9620/");
+    public Uri MonitoringServerUrl { get; set; } = new("https://localhost:9620/");
     public ServiceRegistrationOptions Service { get; set; } = new();
     public List<DependencyMappingOptions> Dependencies { get; set; } = [];
 }

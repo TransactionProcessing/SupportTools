@@ -7,6 +7,7 @@ using HealthMonitoring.Components;
 using HealthMonitoring.Health;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using TransactionProcessing.CertificateDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,8 +22,11 @@ builder.Configuration
     .AddJsonFile("/home/txnproc/config/appsettings.json", true, true)
     .AddJsonFile($"/home/txnproc/config/appsettings.{builder.Environment.EnvironmentName}.json", optional: true)
     .AddJsonFile($"/home/txnproc/config/appsettings.local.json", optional: true)
+    .AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true)
     .AddJsonFile("hosting.json", optional: true, reloadOnChange: true)
     .AddEnvironmentVariables();
+
+builder.WebHost.ConfigureTransactionProcessingHttps();
 
 builder.Services.AddSingleton(new InitializationOptions
 {
