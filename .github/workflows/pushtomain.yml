@@ -183,7 +183,8 @@ jobs:
         uses: actions/download-artifact@v4.1.8
         with:
           name: merchantpos
-          
+
+
       - name: Stop existing Windows service
         shell: pwsh
         run: |
@@ -197,16 +198,17 @@ jobs:
       - name: Unzip the files (Merchant Pos)
         run: |
           Expand-Archive -Path merchantpos.zip -DestinationPath "C:\txnproc\transactionprocessing\merchantpos" -Force
-  
+
       - name: Install as a Windows service (Merchant Pos)
         run: |
           $serviceName = "Transaction Processing - Merchant Pos"
           $servicePath = "C:\txnproc\transactionprocessing\merchantpos\TransactionProcessing.MerchantPos.exe"
-                   
+
           if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
             New-Service -Name $serviceName -BinaryPathName $servicePath -Description $serviceName -DisplayName $serviceName -StartupType Automatic
           }
           Start-Service -Name $serviceName
+          (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
   deploy-merchant-file-processor-development:
     name: Deploy Merchant File Processor to Development
     if: ${{ github.event_name == 'push' || inputs.component == 'all' || inputs.component == 'merchant-file-processor' }}
@@ -223,6 +225,7 @@ jobs:
         with:
           name: merchantfileprocessor
 
+
       - name: Stop existing Windows service
         shell: pwsh
         run: |
@@ -236,16 +239,17 @@ jobs:
       - name: Unzip the files (Merchant File Processor)
         run: |
           Expand-Archive -Path merchantfileprocessor.zip -DestinationPath "C:\txnproc\transactionprocessing\merchantfileprocessor" -Force
-  
+
       - name: Install as a Windows service (Merchant File Processor)
         run: |
           $serviceName = "Transaction Processing - Merchant File Processor"
           $servicePath = "C:\txnproc\transactionprocessing\merchantfileprocessor\TransactionProcessing.MerchantFileProcessor.exe"
-                   
+
           if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
             New-Service -Name $serviceName -BinaryPathName $servicePath -Description $serviceName -DisplayName $serviceName -StartupType Automatic
           }
           Start-Service -Name $serviceName
+          (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
   deploy-scheduled-tasks-development:
     name: Deploy ScheduledTasks to Development
     if: ${{ github.event_name == 'push' || inputs.component == 'all' || inputs.component == 'scheduled-tasks' }}
@@ -330,7 +334,8 @@ jobs:
         uses: actions/download-artifact@v4.1.8
         with:
           name: healthmonitoring
-          
+
+
       - name: Stop existing Windows service
         shell: pwsh
         run: |
@@ -344,16 +349,17 @@ jobs:
       - name: Unzip the files (Health Monitoring)
         run: |
           Expand-Archive -Path healthmonitoring.zip -DestinationPath "C:\txnproc\transactionprocessing\healthmonitoring" -Force
-  
+
       - name: Install as a Windows service (Health Monitoring)
         run: |
           $serviceName = "Transaction Processing - Health Monitoring"
           $servicePath = "C:\txnproc\transactionprocessing\healthmonitoring\HealthMonitoring.exe"
-                   
+
           if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
             New-Service -Name $serviceName -BinaryPathName $servicePath -Description $serviceName -DisplayName $serviceName -StartupType Automatic
           }
           Start-Service -Name $serviceName
+          (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
   deploy-sql-agent-tool-development:
     name: Deploy SQL Agent Job Deployment Tool to Development
     if: ${{ github.event_name == 'push' || inputs.component == 'all' || inputs.component == 'sql-agent-tool' }}
@@ -476,6 +482,10 @@ jobs:
           $endpoint = $localSettings.LogForwarder.Endpoint
           if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = $env:CENTRAL_LOGGING_ENDPOINT }
           if ([string]::IsNullOrWhiteSpace($endpoint)) { throw 'Set CENTRAL_LOGGING_ENDPOINT or configure LogForwarder:Endpoint in C:\home\txnproc\config\appsettings.local.json.' }
+          $endpointUri = [UriBuilder]::new($endpoint)
+          $endpointUri.Scheme = 'https'
+          if ($endpointUri.Host -in @('127.0.0.1', '::1')) { $endpointUri.Host = 'localhost' }
+          $endpoint = $endpointUri.Uri.AbsoluteUri
           $apiKey = $env:CENTRAL_LOGGING_API_KEY
           if ([string]::IsNullOrWhiteSpace($apiKey) -or $apiKey -eq 'TestApiKey') {
             $configuredKeys = @($localSettings.LogForwarder.ApiKey, $localSettings.LogIngestion.ApiKey) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'TestApiKey' }
@@ -562,7 +572,14 @@ jobs:
           $settings | Add-Member -NotePropertyName LogRetention -NotePropertyValue @{ Enabled = $false; RetentionDays = 90; BatchSize = 1000; IntervalMinutes = 60 } -Force
           $settings | Add-Member -NotePropertyName Logging -NotePropertyValue @{ LogLevel = @{ Default = 'Information'; 'Microsoft.AspNetCore' = 'Warning' } } -Force
           $settings | Add-Member -NotePropertyName AllowedHosts -NotePropertyValue '*' -Force
-          $settings | Add-Member -NotePropertyName Urls -NotePropertyValue $(if ([string]::IsNullOrWhiteSpace($env:CENTRAL_LOGGING_API_LISTEN_URLS)) { 'http://127.0.0.1:7100' } else { $env:CENTRAL_LOGGING_API_LISTEN_URLS }) -Force
+          $listenUrls = if ([string]::IsNullOrWhiteSpace($env:CENTRAL_LOGGING_API_LISTEN_URLS)) { 'https://localhost:7100' } else { $env:CENTRAL_LOGGING_API_LISTEN_URLS }
+          $listenUrls = ($listenUrls -split ';' | ForEach-Object {
+            $url = $_.Trim()
+            $url = [regex]::Replace($url, '^http://', 'https://', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            $url = [regex]::Replace($url, '^(https://)(127\.0\.0\.1|\[::1\])(?=[:/])', '${1}localhost', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            $url.TrimEnd('/')
+          }) -join ';'
+          $settings | Add-Member -NotePropertyName Urls -NotePropertyValue $listenUrls -Force
           $settings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settingsPath -Encoding utf8
           if (-not $service) { New-Service -Name $serviceName -BinaryPathName ('"' + $servicePath + '"') -DisplayName $serviceName -Description 'Central Logging API and browser UI' -StartupType Automatic | Out-Null }
           else { sc.exe config $serviceName binPath= ('"' + $servicePath + '"') start= auto | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'Failed to update API service path.' } }

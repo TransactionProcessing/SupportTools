@@ -25,21 +25,23 @@ public sealed class KurrentDbVersionTests
         Assert.Null(KurrentDbVersionFormatter.Format(rawVersion));
     }
 
-    [Fact]
-    public async Task Reads_and_formats_the_info_endpoint_version()
+    [Theory]
+    [InlineData("false", "http")]
+    [InlineData("true", "https")]
+    public async Task Reads_and_formats_the_info_endpoint_version_using_configured_tls(string tls, string expectedScheme)
     {
         var handler = new StubHandler(HttpStatusCode.OK, "{\"esVersion\":\"25.0.0.1673-build.1\"}");
         var probe = new KurrentDbVersionProbe(new StubHttpClientFactory(handler));
         var service = new MonitoredService
         {
-            ConnectionString = "esdb://admin:changeit@localhost:2113?tls=false",
+            ConnectionString = $"esdb://admin:changeit@localhost:2113?tls={tls}",
             RequestTimeout = TimeSpan.FromSeconds(5)
         };
 
         var version = await probe.GetVersionAsync(service, CancellationToken.None);
 
         Assert.Equal("25.0.0.1673-build.1", version);
-        Assert.Equal("http://localhost:2113/info", handler.Request!.RequestUri!.ToString());
+        Assert.Equal($"{expectedScheme}://localhost:2113/info", handler.Request!.RequestUri!.ToString());
         Assert.Equal("Basic YWRtaW46Y2hhbmdlaXQ=", handler.Request.Headers.Authorization!.ToString());
     }
 

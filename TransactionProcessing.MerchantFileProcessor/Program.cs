@@ -17,6 +17,7 @@ using TransactionProcessing.MerchantFileProcessor.Persistence;
 using TransactionProcessing.MerchantFileProcessor.Reporting;
 using TransactionProcessing.MerchantFileProcessor.Services;
 using TransactionProcessor.Client;
+using TransactionProcessing.CertificateDefaults;
 using SharedLogger = TransactionProcessing.Shared.Logger.Logger;
 
 var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
@@ -44,6 +45,7 @@ try
         .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
         .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
         .AddJsonFile("merchant-processing.bootstrap.json", optional: true, reloadOnChange: true)
+        .AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true)
         .AddJsonFile($"/home/txnproc/config/appsettings.local.json", optional: true)
         .AddJsonFile("/home/txnproc/config/merchant-processing.bootstrap.local.json", optional: true, reloadOnChange: true)
         .AddJsonFile("hosting.json", optional: true, reloadOnChange: true)
@@ -55,6 +57,13 @@ try
         .AddCommandLine(args);
 
     builder.WebHost.UseConfiguration(builder.Configuration);
+
+
+    builder.WebHost.ConfigureTransactionProcessingHttps();
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ListenAnyIP(9601, listenOptions => listenOptions.UseHttps());
+    });
 
     var frameworkLoggingOptions = builder.Configuration
         .GetSection(FrameworkLoggingOptions.SectionName)

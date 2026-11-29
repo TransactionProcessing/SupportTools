@@ -8,7 +8,7 @@ public sealed class ServiceRegistrationOptions
 {
     public string ServiceId { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
-    public Uri? HealthUrl { get; init; } = new("http://localhost/health");
+    public Uri? HealthUrl { get; init; } = new("https://localhost/health");
     public string MonitorType { get; init; } = "HttpHealthEndpoint";
     public string? ConnectionString { get; init; }
     public bool IgnoreCertificateErrors { get; init; }

@@ -2,6 +2,7 @@ using CentralLogging.Api.Data;
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using DotNet.Testcontainers.Configurations;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -23,6 +24,8 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
 
     private WebApplicationFactory<Program>? Factory;
     private MsSqlContainer? Container;
+    private String? CertificatePath;
+    private static readonly String CertificatePassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     public HttpClient Client { get; private set; } = null!;
     public String ConnectionString { get; private set; } = String.Empty;
@@ -47,6 +50,14 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
             TrustServerCertificate = true
         };
         this.ConnectionString = connectionStringBuilder.ConnectionString;
+
+        this.CertificatePath = Path.Combine(Path.GetTempPath(), $"central-logging-test-{Guid.NewGuid():N}.pfx");
+        using (RSA rsa = RSA.Create(2048))
+        {
+            var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+            await File.WriteAllBytesAsync(this.CertificatePath, certificate.Export(X509ContentType.Pkcs12, CertificatePassword));
+        }
 
         this.Factory = new CentralLoggingApiFactory(this.ConnectionString);
         this.Client = this.CreateClientWithStartupEnvironment(this.ConnectionString);
@@ -119,9 +130,13 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
     {
         const String connectionSetting = "ConnectionStrings__CentralLogs";
         String keyEnvironmentVariable = String.Concat("LogIngestion", "__", "Api", "Key");
+        const String certificatePathEnvironmentVariable = "ServiceOptions__KestrelOptions__Path";
+        String certificatePasswordEnvironmentVariable = String.Concat("ServiceOptions__KestrelOptions__", "Pass", "word");
         String? previousConnectionString = Environment.GetEnvironmentVariable(connectionSetting);
         String? previousApiKey = Environment.GetEnvironmentVariable(keyEnvironmentVariable);
         String? previousTraceDirectory = Environment.GetEnvironmentVariable(TraceDirectoryEnvironmentVariable);
+        String? previousCertificatePath = Environment.GetEnvironmentVariable(certificatePathEnvironmentVariable);
+        String? previousCertificatePassword = Environment.GetEnvironmentVariable(certificatePasswordEnvironmentVariable);
 
         try
         {
@@ -129,6 +144,8 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
             Environment.SetEnvironmentVariable(keyEnvironmentVariable, ApiKey);
             Environment.SetEnvironmentVariable(TraceDirectoryEnvironmentVariable,
                 Path.Combine(Path.GetTempPath(), "txnproc", "trace"));
+            Environment.SetEnvironmentVariable(certificatePathEnvironmentVariable, this.CertificatePath);
+            Environment.SetEnvironmentVariable(certificatePasswordEnvironmentVariable, CertificatePassword);
             return this.Factory!.CreateClient();
         }
         finally
@@ -136,6 +153,8 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
             Environment.SetEnvironmentVariable(connectionSetting, previousConnectionString);
             Environment.SetEnvironmentVariable(keyEnvironmentVariable, previousApiKey);
             Environment.SetEnvironmentVariable(TraceDirectoryEnvironmentVariable, previousTraceDirectory);
+            Environment.SetEnvironmentVariable(certificatePathEnvironmentVariable, previousCertificatePath);
+            Environment.SetEnvironmentVariable(certificatePasswordEnvironmentVariable, previousCertificatePassword);
         }
     }
 
@@ -158,6 +177,8 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
     {
         this.Client?.Dispose();
         this.Factory?.Dispose();
+        if (this.CertificatePath is not null && File.Exists(this.CertificatePath))
+            File.Delete(this.CertificatePath);
         if (this.Container is not null)
             await this.Container.DisposeAsync();
     }

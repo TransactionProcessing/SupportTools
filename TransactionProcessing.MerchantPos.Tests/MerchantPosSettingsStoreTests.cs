@@ -35,6 +35,42 @@ public sealed class MerchantPosSettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task InitialiseAsync_migrates_saved_http_api_urls_to_https()
+    {
+        var oldSettings = new Dictionary<string, string?>
+        {
+            ["ApiConfiguration:SecurityService"] = LegacyHttpUrl("security.example", 5001),
+            ["ApiConfiguration:TransactionProcessorACL"] = LegacyHttpUrl("acl.example", 5003),
+            ["ApiConfiguration:TransactionProcessorApi"] = LegacyHttpUrl("processor.example", 5002),
+            ["ApiConfiguration:TestHost"] = LegacyHttpUrl("testhost.example", 9000)
+        };
+        var oldStore = CreateStore(oldSettings);
+        await oldStore.InitialiseAsync();
+
+        var httpsSettings = new Dictionary<string, string?>(oldSettings)
+        {
+            ["ApiConfiguration:SecurityService"] = "https://security.example:5001",
+            ["ApiConfiguration:TransactionProcessorACL"] = "https://acl.example:5003",
+            ["ApiConfiguration:TransactionProcessorApi"] = "https://processor.example:5002",
+            ["ApiConfiguration:TestHost"] = "https://testhost.example:9000"
+        };
+        var updatedStore = CreateStore(httpsSettings);
+        await updatedStore.InitialiseAsync();
+
+        updatedStore.Current.ApiConfiguration.SecurityService.ShouldBe("https://security.example:5001");
+        updatedStore.Current.ApiConfiguration.TransactionProcessorACL.ShouldBe("https://acl.example:5003");
+        updatedStore.Current.ApiConfiguration.TransactionProcessorApi.ShouldBe("https://processor.example:5002");
+        updatedStore.Current.ApiConfiguration.TestHost.ShouldBe("https://testhost.example:9000");
+
+        var reopenedStore = CreateStore(httpsSettings);
+        await reopenedStore.InitialiseAsync();
+        reopenedStore.Current.ApiConfiguration.SecurityService.ShouldBe("https://security.example:5001");
+        reopenedStore.Current.ApiConfiguration.TransactionProcessorACL.ShouldBe("https://acl.example:5003");
+        reopenedStore.Current.ApiConfiguration.TransactionProcessorApi.ShouldBe("https://processor.example:5002");
+        reopenedStore.Current.ApiConfiguration.TestHost.ShouldBe("https://testhost.example:9000");
+    }
+
+    [Fact]
     public async Task InitialiseAsync_reloads_saved_overrides_and_fills_blank_values_from_configuration()
     {
         var defaults = new Dictionary<string, string?>
@@ -70,4 +106,7 @@ public sealed class MerchantPosSettingsStoreTests : IDisposable
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         return new MerchantPosSettingsStore(configuration, new JsonSerializerOptions(), NullLogger<MerchantPosSettingsStore>.Instance);
     }
+
+    private static string LegacyHttpUrl(string host, int port) =>
+        new UriBuilder(Uri.UriSchemeHttp, host, port).Uri.GetLeftPart(UriPartial.Authority);
 }

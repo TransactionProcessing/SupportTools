@@ -11,7 +11,11 @@ services:
     depends_on:
       - sqlserver
     environment:
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_URLS: https://+:9620
       ConnectionStrings__HealthMonitoring: Server=sqlserver;Database=HealthMonitoring;User Id=sa;Password=ChangeThisStrongPassword!123;TrustServerCertificate=True
+      ServiceOptions__KestrelOptions__Path: /run/certificates/health-monitoring.pfx
+      ServiceOptions__KestrelOptions__Password: ${ServiceOptions__KestrelOptions__Password:?Set the PFX password in the environment}
+    volumes:
+      - ${ServiceOptions__KestrelOptions__Path:?Set the PFX path in the environment}:/run/certificates/health-monitoring.pfx:ro
     ports:
-      - "8080:8080"
+      - "9620:9620"

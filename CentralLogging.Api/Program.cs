@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using TransactionProcessing.CertificateDefaults;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddSimpleConsole(options =>
@@ -39,8 +40,11 @@ builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
 builder.Services.AddWindowsService(options => options.ServiceName = "Central Logging API");
-String listenUrls = builder.Configuration["Urls"] ?? "http://127.0.0.1:7100";
-builder.WebHost.UseUrls(listenUrls);
+
+builder.WebHost.ConfigureTransactionProcessingHttps();
+builder.WebHost.ConfigureKestrel(options => {
+    options.ListenAnyIP(7100, listenOptions => listenOptions.UseHttps());
+});
 
 String? configuredConnectionString = builder.Configuration.GetConnectionString("CentralLogs");
 if (String.IsNullOrWhiteSpace(configuredConnectionString))
@@ -171,10 +175,6 @@ app.MapGet("/api/logs/export", LogEndpoints.ExportAsync);
 app.MapGet("/api/logs/aggregates", LogEndpoints.AggregateAsync);
 app.MapGet("/api/logs/fields", LogEndpoints.GetStructuredFieldsAsync);
 app.MapGet("/api/logs/services", LogEndpoints.GetServicesAsync);
-
-app.Logger.LogInformation("Central Logging API started in {EnvironmentName}; listening on {ListenUrls}.",
-    app.Environment.EnvironmentName,
-    listenUrls);
 
 app.Run();
 

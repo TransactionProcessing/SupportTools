@@ -8,6 +8,26 @@ namespace HealthMonitoring.Tests.Client;
 public sealed class HealthMonitoringRegistrationExtensionsTests
 {
     [Fact]
+    public void Registration_defaults_use_https_endpoints()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["HealthMonitoring:Service:ServiceId"] = "service"
+            })
+            .Build();
+        var services = new ServiceCollection();
+
+        services.AddHealthMonitoringRegistration(configuration);
+
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<HealthMonitoringRegistrationConfiguration>();
+
+        Assert.Equal(new Uri("https://localhost:9620/"), options.MonitoringServerUrl);
+        Assert.Equal(new Uri("https://localhost/health"), options.Service.HealthUrl);
+    }
+
+    [Fact]
     public void Configuration_registration_binds_service_settings_and_adds_startup_registration()
     {
         var configuration = new ConfigurationBuilder()

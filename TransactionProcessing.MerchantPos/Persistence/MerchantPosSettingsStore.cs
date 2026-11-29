@@ -45,6 +45,10 @@ public sealed class MerchantPosSettingsStore
         var loaded = JsonSerializer.Deserialize<MerchantPosSettingsSnapshot>(record.Json, _serializerOptions);
         _current = loaded ?? defaults;
         _current = MergeWithDefaults(_current, defaults);
+        if (UpgradeLegacyHttpApiUrls(_current.ApiConfiguration))
+        {
+            await SaveAsync(_current, cancellationToken);
+        }
         _current.ConnectionStrings.MerchantDb = NormalizePath(_current.ConnectionStrings.MerchantDb);
         _current.ConnectionStrings.SettingsDb = NormalizePath(_current.ConnectionStrings.SettingsDb);
         _logger.LogInformation("Loaded merchant POS settings from {Path}", ResolvePath(_current.ConnectionStrings.SettingsDb));
@@ -114,6 +118,27 @@ public sealed class MerchantPosSettingsStore
         ApplyConnectionStringDefaults(snapshot.ConnectionStrings ??= new ConnectionStringsSettings(), defaults.ConnectionStrings);
         snapshot.EnsureDefaults();
         return snapshot;
+    }
+
+    private static bool UpgradeLegacyHttpApiUrls(ApiConfigurationSettings settings)
+    {
+        var changed = false;
+        settings.SecurityService = UpgradeHttpUrl(settings.SecurityService, ref changed);
+        settings.TransactionProcessorACL = UpgradeHttpUrl(settings.TransactionProcessorACL, ref changed);
+        settings.TransactionProcessorApi = UpgradeHttpUrl(settings.TransactionProcessorApi, ref changed);
+        settings.TestHost = UpgradeHttpUrl(settings.TestHost, ref changed);
+        return changed;
+    }
+
+    private static string UpgradeHttpUrl(string value, ref bool changed)
+    {
+        if (!value.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            return value;
+        }
+
+        changed = true;
+        return $"https://{value[7..]}";
     }
 
     private static void ApplyWorkerDefaults(WorkerSettings current, WorkerSettings defaults)

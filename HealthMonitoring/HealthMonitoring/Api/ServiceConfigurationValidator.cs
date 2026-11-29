@@ -4,7 +4,7 @@ namespace HealthMonitoring.Api;
 
 public static class ServiceConfigurationValidator
 {
-    private const string DefaultHealthUrl = "http://localhost/health";
+    private const string DefaultHealthUrl = "https://localhost/health";
 
     public static IReadOnlyList<string> Validate(ServiceRegistrationRequest request) =>
         [.. ValidateIdentity(request), .. ValidateMonitorSettings(request)];

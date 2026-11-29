@@ -7,7 +7,7 @@ For automatic registration at application startup, add this configuration:
 ```json
 {
   "HealthMonitoring": {
-    "MonitoringServerUrl": "http://localhost:9620/",
+    "MonitoringServerUrl": "https://localhost:9620/",
     "Service": {
       "ServiceId": "payments-api",
       "Name": "Payments API",

@@ -11,7 +11,7 @@ How to run:
 - `dotnet restore`
 - `dotnet build`
 - `dotnet run`
-- Visit `http://localhost:9600/` for the console
+- Visit `https://localhost:9600/` for the console
 
 Notes:
 - `ConnectionStrings:SettingsDb` and `ConnectionStrings:MerchantDb` store plain file paths.

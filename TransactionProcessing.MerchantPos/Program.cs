@@ -13,6 +13,7 @@ using HealthMonitoring.Client;
 using TransactionProcessing.MerchantPos.Persistence;
 using TransactionProcessing.MerchantPos.Runtime;
 using TransactionProcessor.Client;
+using TransactionProcessing.CertificateDefaults;
 
 var logger = LogManager.Setup().LoadConfigurationFromFile("nlog.config").GetCurrentClassLogger();
 
@@ -46,6 +47,12 @@ try
             ["HealthMonitoring:Service:Version"] = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "0.0.0.0"
         })
         .AddCommandLine(args);
+
+    builder.WebHost.ConfigureTransactionProcessingHttps();
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.ListenAnyIP(9600, listenOptions => listenOptions.UseHttps());
+    });
 
     builder.Host.UseNLog();
     builder.Host.UseWindowsService();

@@ -64,6 +64,16 @@ public sealed class ServiceConfigurationValidatorTests
     }
 
     [Fact]
+    public void Missing_health_url_defaults_to_https()
+    {
+        var request = new ServiceRegistrationRequest(ServiceId, ServiceName, null!);
+
+        var result = ServiceConfigurationValidator.ToService(request, "Development");
+
+        Assert.Equal(new Uri("https://localhost/health"), result.HealthUrl);
+    }
+
+    [Fact]
     public void Certificate_validation_setting_is_preserved_for_a_service()
     {
         var request = new ServiceRegistrationRequest("service", "Service", "https://service/health")

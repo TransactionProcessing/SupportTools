@@ -793,7 +793,14 @@ jobs:
         $settings | Add-Member -NotePropertyName LogRetention -NotePropertyValue @{ Enabled = $false; RetentionDays = 90; BatchSize = 1000; IntervalMinutes = 60 } -Force
         $settings | Add-Member -NotePropertyName Logging -NotePropertyValue @{ LogLevel = @{ Default = 'Information'; 'Microsoft.AspNetCore' = 'Warning' } } -Force
         $settings | Add-Member -NotePropertyName AllowedHosts -NotePropertyValue '*' -Force
-        $settings | Add-Member -NotePropertyName Urls -NotePropertyValue $(if ([string]::IsNullOrWhiteSpace($env:CENTRAL_LOGGING_API_LISTEN_URLS)) { 'http://127.0.0.1:7100' } else { $env:CENTRAL_LOGGING_API_LISTEN_URLS }) -Force
+        $listenUrls = if ([string]::IsNullOrWhiteSpace($env:CENTRAL_LOGGING_API_LISTEN_URLS)) { 'https://localhost:7100' } else { $env:CENTRAL_LOGGING_API_LISTEN_URLS }
+        $listenUrls = ($listenUrls -split ';' | ForEach-Object {
+          $url = $_.Trim()
+          $url = [regex]::Replace($url, '^http://', 'https://', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+          $url = [regex]::Replace($url, '^(https://)(127\.0\.0\.1|\[::1\])(?=[:/])', '${1}localhost', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+          $url.TrimEnd('/')
+        }) -join ';'
+        $settings | Add-Member -NotePropertyName Urls -NotePropertyValue $listenUrls -Force
         $settings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settingsPath -Encoding utf8
         if (-not $existing) { New-Service -Name $serviceName -BinaryPathName ('"' + $exe + '"') -DisplayName $serviceName -Description 'Central Logging API and browser UI' -StartupType Automatic | Out-Null }
         else { sc.exe config $serviceName binPath= ('"' + $exe + '"') start= auto | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'Failed to update API service path.' } }
@@ -835,6 +842,10 @@ jobs:
         $endpoint = $preflightSettings.LogForwarder.Endpoint
         if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = $env:CENTRAL_LOGGING_ENDPOINT }
         if ([string]::IsNullOrWhiteSpace($endpoint)) { throw 'Configure CENTRAL_LOGGING_ENDPOINT or LogForwarder:Endpoint in C:\home\txnproc\config\appsettings.local.json.' }
+        $endpointUri = [UriBuilder]::new($endpoint)
+        $endpointUri.Scheme = 'https'
+        if ($endpointUri.Host -in @('127.0.0.1', '::1')) { $endpointUri.Host = 'localhost' }
+        $endpoint = $endpointUri.Uri.AbsoluteUri
         $preflightApiKey = $env:CENTRAL_LOGGING_API_KEY
         if ([string]::IsNullOrWhiteSpace($preflightApiKey) -or $preflightApiKey -eq 'TestApiKey') {
           $configuredKeys = @($preflightSettings.LogForwarder.ApiKey, $preflightSettings.LogIngestion.ApiKey) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'TestApiKey' }
@@ -918,7 +929,14 @@ jobs:
         $settings | Add-Member -NotePropertyName LogRetention -NotePropertyValue @{ Enabled = $false; RetentionDays = 90; BatchSize = 1000; IntervalMinutes = 60 } -Force
         $settings | Add-Member -NotePropertyName Logging -NotePropertyValue @{ LogLevel = @{ Default = 'Information'; 'Microsoft.AspNetCore' = 'Warning' } } -Force
         $settings | Add-Member -NotePropertyName AllowedHosts -NotePropertyValue '*' -Force
-        $settings | Add-Member -NotePropertyName Urls -NotePropertyValue $(if ([string]::IsNullOrWhiteSpace($env:CENTRAL_LOGGING_API_LISTEN_URLS)) { 'http://127.0.0.1:7100' } else { $env:CENTRAL_LOGGING_API_LISTEN_URLS }) -Force
+        $listenUrls = if ([string]::IsNullOrWhiteSpace($env:CENTRAL_LOGGING_API_LISTEN_URLS)) { 'https://localhost:7100' } else { $env:CENTRAL_LOGGING_API_LISTEN_URLS }
+        $listenUrls = ($listenUrls -split ';' | ForEach-Object {
+          $url = $_.Trim()
+          $url = [regex]::Replace($url, '^http://', 'https://', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+          $url = [regex]::Replace($url, '^(https://)(127\.0\.0\.1|\[::1\])(?=[:/])', '${1}localhost', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+          $url.TrimEnd('/')
+        }) -join ';'
+        $settings | Add-Member -NotePropertyName Urls -NotePropertyValue $listenUrls -Force
         $settings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $settingsPath -Encoding utf8
         if (-not $existing) { New-Service -Name $serviceName -BinaryPathName ('"' + $exe + '"') -DisplayName $serviceName -Description 'Central Logging API and browser UI' -StartupType Automatic | Out-Null }
         else { sc.exe config $serviceName binPath= ('"' + $exe + '"') start= auto | Out-Host; if ($LASTEXITCODE -ne 0) { throw 'Failed to update API service path.' } }
@@ -960,6 +978,10 @@ jobs:
         $endpoint = $preflightSettings.LogForwarder.Endpoint
         if ([string]::IsNullOrWhiteSpace($endpoint)) { $endpoint = $env:CENTRAL_LOGGING_ENDPOINT }
         if ([string]::IsNullOrWhiteSpace($endpoint)) { throw 'Configure CENTRAL_LOGGING_ENDPOINT or LogForwarder:Endpoint in C:\home\txnproc\config\appsettings.local.json.' }
+        $endpointUri = [UriBuilder]::new($endpoint)
+        $endpointUri.Scheme = 'https'
+        if ($endpointUri.Host -in @('127.0.0.1', '::1')) { $endpointUri.Host = 'localhost' }
+        $endpoint = $endpointUri.Uri.AbsoluteUri
         $preflightApiKey = $env:CENTRAL_LOGGING_API_KEY
         if ([string]::IsNullOrWhiteSpace($preflightApiKey) -or $preflightApiKey -eq 'TestApiKey') {
           $configuredKeys = @($preflightSettings.LogForwarder.ApiKey, $preflightSettings.LogIngestion.ApiKey) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'TestApiKey' }
