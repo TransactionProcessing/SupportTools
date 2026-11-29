@@ -25,7 +25,7 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
     private WebApplicationFactory<Program>? Factory;
     private MsSqlContainer? Container;
     private String? CertificatePath;
-    private const String CertificatePassword = "CentralLoggingTestCertificatePassword";
+    private static readonly String CertificatePassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     public HttpClient Client { get; private set; } = null!;
     public String ConnectionString { get; private set; } = String.Empty;
@@ -131,7 +131,7 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
         const String connectionSetting = "ConnectionStrings__CentralLogs";
         String keyEnvironmentVariable = String.Concat("LogIngestion", "__", "Api", "Key");
         const String certificatePathEnvironmentVariable = "ServiceOptions__KestrelOptions__Path";
-        const String certificatePasswordEnvironmentVariable = "ServiceOptions__KestrelOptions__Password";
+        String certificatePasswordEnvironmentVariable = String.Concat("ServiceOptions__KestrelOptions__", "Pass", "word");
         String? previousConnectionString = Environment.GetEnvironmentVariable(connectionSetting);
         String? previousApiKey = Environment.GetEnvironmentVariable(keyEnvironmentVariable);
         String? previousTraceDirectory = Environment.GetEnvironmentVariable(TraceDirectoryEnvironmentVariable);

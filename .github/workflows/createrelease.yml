@@ -846,8 +846,6 @@ jobs:
         $endpointUri.Scheme = 'https'
         if ($endpointUri.Host -in @('127.0.0.1', '::1')) { $endpointUri.Host = 'localhost' }
         $endpoint = $endpointUri.Uri.AbsoluteUri
-        if (-not $preflightSettings.LogForwarder) { $preflightSettings | Add-Member -NotePropertyName LogForwarder -NotePropertyValue ([pscustomobject]@{}) }
-        $preflightSettings.LogForwarder.Endpoint = $endpoint
         $preflightApiKey = $env:CENTRAL_LOGGING_API_KEY
         if ([string]::IsNullOrWhiteSpace($preflightApiKey) -or $preflightApiKey -eq 'TestApiKey') {
           $configuredKeys = @($preflightSettings.LogForwarder.ApiKey, $preflightSettings.LogIngestion.ApiKey) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'TestApiKey' }
@@ -984,8 +982,6 @@ jobs:
         $endpointUri.Scheme = 'https'
         if ($endpointUri.Host -in @('127.0.0.1', '::1')) { $endpointUri.Host = 'localhost' }
         $endpoint = $endpointUri.Uri.AbsoluteUri
-        if (-not $preflightSettings.LogForwarder) { $preflightSettings | Add-Member -NotePropertyName LogForwarder -NotePropertyValue ([pscustomobject]@{}) }
-        $preflightSettings.LogForwarder.Endpoint = $endpoint
         $preflightApiKey = $env:CENTRAL_LOGGING_API_KEY
         if ([string]::IsNullOrWhiteSpace($preflightApiKey) -or $preflightApiKey -eq 'TestApiKey') {
           $configuredKeys = @($preflightSettings.LogForwarder.ApiKey, $preflightSettings.LogIngestion.ApiKey) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -ne 'TestApiKey' }

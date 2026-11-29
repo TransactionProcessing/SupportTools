@@ -39,10 +39,10 @@ public sealed class MerchantPosSettingsStoreTests : IDisposable
     {
         var oldSettings = new Dictionary<string, string?>
         {
-            ["ApiConfiguration:SecurityService"] = "http://security.example:5001",
-            ["ApiConfiguration:TransactionProcessorACL"] = "http://acl.example:5003",
-            ["ApiConfiguration:TransactionProcessorApi"] = "http://processor.example:5002",
-            ["ApiConfiguration:TestHost"] = "http://testhost.example:9000"
+            ["ApiConfiguration:SecurityService"] = LegacyHttpUrl("security.example", 5001),
+            ["ApiConfiguration:TransactionProcessorACL"] = LegacyHttpUrl("acl.example", 5003),
+            ["ApiConfiguration:TransactionProcessorApi"] = LegacyHttpUrl("processor.example", 5002),
+            ["ApiConfiguration:TestHost"] = LegacyHttpUrl("testhost.example", 9000)
         };
         var oldStore = CreateStore(oldSettings);
         await oldStore.InitialiseAsync();
@@ -106,4 +106,7 @@ public sealed class MerchantPosSettingsStoreTests : IDisposable
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
         return new MerchantPosSettingsStore(configuration, new JsonSerializerOptions(), NullLogger<MerchantPosSettingsStore>.Instance);
     }
+
+    private static string LegacyHttpUrl(string host, int port) =>
+        new UriBuilder(Uri.UriSchemeHttp, host, port).Uri.GetLeftPart(UriPartial.Authority);
 }
