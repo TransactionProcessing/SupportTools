@@ -91,7 +91,7 @@ jobs:
         dotnet-version: '11.0.x'
 
     - name: Restore Central Logging solution
-      run: dotnet restore CentralLogging.sln --source https://api.nuget.org/v3/index.json
+      run: dotnet restore CentralLogging.sln --source ${{ secrets.PUBLICFEEDURL }} --source ${{ secrets.PRIVATEFEED_URL }}
 
     - name: Build Central Logging solution
       run: dotnet build CentralLogging.sln --configuration Release --no-restore
