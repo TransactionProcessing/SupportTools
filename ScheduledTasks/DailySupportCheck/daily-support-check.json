@@ -20,7 +20,7 @@
   },
   "SubscriptionService": {
     "Enabled": true,
-    "BaseUrl": "http://localhost:8080",
+    "BaseUrl": "https://192.168.1.86:8080",
     "StatusPath": "/subscriptions/status",
     "TimeoutSeconds": 10
   },
