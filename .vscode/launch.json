@@ -1,0 +1,49 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Daily Support Check",
+      "type": "PowerShell",
+      "request": "launch",
+      "script": "& '${file}'",
+      "args": [],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Debug Daily Settlement Processing (edit placeholders)",
+      "type": "PowerShell",
+      "request": "launch",
+      "script": "${workspaceFolder}/ScheduledTasks/SettlementProcessing/Invoke-DailySettlementProcessing.ps1",
+      "args": [
+        "-EstateId",
+        "REPLACE_WITH_ESTATE_ID",
+        "-BaseUrl",
+        "https://replace-before-running.invalid",
+        "-SecurityServiceUrl",
+        "https://replace-before-running.invalid",
+        "-ClientId",
+        "REPLACE_WITH_CLIENT_ID"
+      ]
+    },
+    {
+      "name": "Debug Replay Parked Queue (edit URL)",
+      "type": "PowerShell",
+      "request": "launch",
+      "script": "${workspaceFolder}/ScheduledTasks/ReplayParkedQueue/ReplayParkedQueue.ps1",
+      "args": [
+        "-BaseUrl",
+        "http://127.0.0.1:1"
+      ]
+    },
+    {
+      "name": "Debug Replay Parked Queue EventStore (edit URL)",
+      "type": "PowerShell",
+      "request": "launch",
+      "script": "${workspaceFolder}/ScheduledTasks/ReplayParkedQueue/ReplayParkedQueue_EventStore.ps1",
+      "args": [
+        "-BaseUrl",
+        "http://127.0.0.1:1"
+      ]
+    }
+  ]
+}
