@@ -7,6 +7,7 @@ using MerchantPos.EF.Models;
 using SecurityService.DataTransferObjects;
 using TransactionProcessing.MerchantPos.Runtime;
 using System.Security.Cryptography;
+using System.Collections.Concurrent;
 
 public class MerchantRuntime
 {
@@ -14,6 +15,7 @@ public class MerchantRuntime
     private readonly ISecurityServiceClient SecurityServiceClient;
     private readonly IEfRepository Repository;
     private readonly MerchantMetrics Metrics;
+    private readonly ConcurrentDictionary<Guid, decimal> PendingDepositBalances = new();
     public MerchantRuntime(IApiClient apiClient,
                            ISecurityServiceClient securityServiceClient,
                            IEfRepository repository,
@@ -143,6 +145,7 @@ public class MerchantRuntime
             return;
         }
         await Repository.UpdateBalance(cfg.MerchantId,cfg.MerchantName, balance);
+        Metrics.SetBalance(cfg.MerchantId, balance);
         // 4. get the merchant record
         var merchant = await ApiClient.GetMerchant(cfg, userToken, cancellationToken);
         if (merchant.Value is not Success<MerchantResponse> { Value: { } merchantDetails })
@@ -260,7 +263,45 @@ public class MerchantRuntime
         TokenResponse userToken = this.CurrentUserToken
             ?? throw new InvalidOperationException($"User token was not initialized for merchant {cfg.MerchantName}.");
 
-        decimal balance = await Repository.GetBalance(cfg.MerchantId);
+        // The local database is only a cache. Other services and operators can
+        // change the host balance while this worker is running, so never use
+        // the cached value to decide whether a sale can proceed or a deposit is due.
+        Result<decimal> balanceResult = await ApiClient.GetBalance(cfg, serviceToken, cancellationToken);
+        if (balanceResult.Value is not Success<decimal> { Value: var balance })
+        {
+            Logger.LogWarning($"Could not refresh host balance for merchant {cfg.MerchantName}; skipping sale cycle.");
+            return;
+        }
+
+        await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, balance);
+        Metrics.SetBalance(cfg.MerchantId, balance);
+
+        // Do not issue another deposit or resume sales until the host reports
+        // the balance expected from the last accepted deposit.
+        if (PendingDepositBalances.TryGetValue(cfg.MerchantId, out decimal expectedBalance))
+        {
+            if (balance < expectedBalance)
+            {
+                Logger.LogWarning($"Deposit for merchant {cfg.MerchantName} was accepted but is not yet reflected by the host; skipping sale cycle.");
+                return;
+            }
+
+            PendingDepositBalances.TryRemove(cfg.MerchantId, out _);
+        }
+
+        // Restore the configured minimum before attempting another sale.
+        if (balance < cfg.DepositThreshold)
+        {
+            Result depositResult = await ApiClient.SendDeposit(cfg, serviceToken, cfg.DepositAmount, cancellationToken);
+            if (!depositResult.IsSuccess())
+            {
+                Logger.LogWarning($"Automatic deposit failed for merchant {cfg.MerchantName}; skipping sale cycle.");
+                return;
+            }
+
+            PendingDepositBalances[cfg.MerchantId] = balance + cfg.DepositAmount;
+            return;
+        }
 
         // Random product
         Product product = cfg.Products[RandomNumberGenerator.GetInt32(cfg.Products.Count)];
@@ -288,21 +329,33 @@ public class MerchantRuntime
         {
             Metrics.IncrementSales(cfg.MerchantId);
             await Repository.UpdateTotals(cfg.MerchantId, product.OperatorId, product.ContractId, saleValue);
-            await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, balance - saleValue);
         }
         else {
             Metrics.IncrementFailedSales(cfg.MerchantId);
         }
 
-        // Auto deposit?
-        Decimal newBalance = await Repository.GetBalance(cfg.MerchantId);
-        this.Metrics.SetBalance(cfg.MerchantId, newBalance);
-        if (newBalance < cfg.DepositThreshold)
+        // Refresh after the transaction as host-side fees or other balance
+        // adjustments may make the locally predicted amount inaccurate.
+        Result<decimal> refreshedBalance = await ApiClient.GetBalance(cfg, serviceToken, cancellationToken);
+        if (refreshedBalance.Value is not Success<decimal> { Value: var newBalance })
         {
-            await ApiClient.SendDeposit(cfg, serviceToken, cfg.DepositAmount,cancellationToken);
-            await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, newBalance + cfg.DepositAmount);
-            newBalance = await Repository.GetBalance(cfg.MerchantId);
-            this.Metrics.SetBalance(cfg.MerchantId, newBalance);
+            Logger.LogWarning($"Could not refresh host balance after sale for merchant {cfg.MerchantName}; next sale will be skipped if the host balance remains unavailable.");
+            return;
+        }
+
+        await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, newBalance);
+        Metrics.SetBalance(cfg.MerchantId, newBalance);
+
+        if (sale.Authorised && newBalance < cfg.DepositThreshold)
+        {
+            Result depositResult = await ApiClient.SendDeposit(cfg, serviceToken, cfg.DepositAmount, cancellationToken);
+            if (!depositResult.IsSuccess())
+            {
+                Logger.LogWarning($"Automatic deposit failed for merchant {cfg.MerchantName}.");
+                return;
+            }
+
+            PendingDepositBalances[cfg.MerchantId] = newBalance + cfg.DepositAmount;
         }
     }
 
