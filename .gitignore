@@ -363,3 +363,4 @@ MigrationBackup/
 /ScheduledTasks/DailySupportCheck/daily-support-check.local.json
 /SqlServerAgentJobDeploymentTool/sql-agent-jobs.local.json
 CentralLogging.Forwarder/appsettings.local.json
+/ScheduledTasks/DailySupportCheck/Reports

@@ -2,7 +2,7 @@
   "ReportRetentionDays": 7,
   "ServerStatusApi": {
     "Enabled": true,
-    "BaseUrl": "http://localhost:9620",
+    "BaseUrl": "https://192.168.1.86:9620",
     "SupportChecksPath": "/api/servers/{serverName}/support-checks",
     "ServerName": "",
     "TimeoutSeconds": 30
@@ -14,7 +14,7 @@
   },
   "HealthMonitoring": {
     "Enabled": true,
-    "BaseUrl": "http://localhost:9620",
+    "BaseUrl": "https://192.168.1.86:9620",
     "ServicesPath": "/api/services",
     "TimeoutSeconds": 10
   },
