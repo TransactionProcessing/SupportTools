@@ -34,13 +34,10 @@ try
         EnvironmentName = envName
     });
 
-    builder.Configuration.AddJsonFile("hosting.json", optional: true, reloadOnChange: true);
     builder.Configuration
         .SetBasePath(builder.Environment.ContentRootPath)
         .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
         .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
-        .AddJsonFile($"appsettings.local.json", optional: true, reloadOnChange: true)
-        .AddJsonFile($"/home/txnproc/config/appsettings.local.json", optional: true, reloadOnChange: true)
         .AddEnvironmentVariables()
         .AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -49,10 +46,6 @@ try
         .AddCommandLine(args);
 
     builder.WebHost.ConfigureTransactionProcessingHttps();
-    builder.WebHost.ConfigureKestrel(options =>
-    {
-        options.ListenAnyIP(9600, listenOptions => listenOptions.UseHttps());
-    });
 
     builder.Host.UseNLog();
     builder.Host.UseWindowsService();

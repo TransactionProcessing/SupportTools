@@ -19,17 +19,9 @@ builder.Services.AddWindowsService(options =>
 builder.Configuration
     .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
     .AddJsonFile($"appsettings.{builder.Environment.EnvironmentName}.json", optional: true, reloadOnChange: true)
-    .AddJsonFile("/home/txnproc/config/appsettings.json", true, true)
-    .AddJsonFile($"/home/txnproc/config/appsettings.{builder.Environment.EnvironmentName}.json", optional: true)
-    .AddJsonFile($"/home/txnproc/config/appsettings.local.json", optional: true)
-    .AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true)
-    .AddJsonFile("hosting.json", optional: true, reloadOnChange: true)
     .AddEnvironmentVariables();
 
 builder.WebHost.ConfigureTransactionProcessingHttps();
-builder.WebHost.ConfigureKestrel(options => {
-    options.ListenAnyIP(9620, listenOptions => listenOptions.UseHttps());
-});
 
 builder.Services.AddSingleton(new InitializationOptions
 {
