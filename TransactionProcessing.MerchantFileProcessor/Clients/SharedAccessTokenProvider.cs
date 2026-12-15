@@ -13,33 +13,38 @@ public interface IAccessTokenProvider
 }
 
 public sealed class SharedAccessTokenProvider(
-    ISecurityServiceClient securityServiceClient,
+    Func<ISecurityServiceClient> createSecurityServiceClient,
     IMerchantProcessingConfigurationState configurationState) : IAccessTokenProvider
 {
     private readonly SemaphoreSlim refreshLock = new(1, 1);
-    private CachedToken? currentToken;
+    private TokenCache? currentToken;
 
     public async Task<Result<CachedToken>> GetAccessToken(CancellationToken cancellationToken)
     {
-        if (IsTokenValid(this.currentToken))
+        var settings = configurationState.Current;
+        var cached = this.currentToken;
+        if (IsTokenValid(cached, settings))
         {
-            return Results.Ok(this.currentToken!);
+            return Results.Ok(cached!.Token);
         }
 
         await this.refreshLock.WaitAsync(cancellationToken);
 
         try
         {
-            if (IsTokenValid(this.currentToken))
+            settings = configurationState.Current;
+            cached = this.currentToken;
+            if (IsTokenValid(cached, settings))
             {
-                return Results.Ok(this.currentToken!);
+                return Results.Ok(cached!.Token);
             }
 
-            var tokenResult = await this.RequestToken(cancellationToken);
+            var tokenResult = await this.RequestToken(settings.Authentication, cancellationToken);
 
             if (tokenResult.Value is Success<CachedToken> { Value: var token })
             {
-                this.currentToken = token;
+                this.currentToken = new TokenCache(token, settings.Authentication.ClientId,
+                    settings.Authentication.ClientSecret, settings.ServiceEndpoints.SecurityService);
                 Logger.LogInformation($"Retrieved shared access token that expires at {token.ExpiresUtc:O}");
             }
 
@@ -51,15 +56,14 @@ public sealed class SharedAccessTokenProvider(
         }
     }
 
-    private async Task<Result<CachedToken>> RequestToken(CancellationToken cancellationToken)
+    private async Task<Result<CachedToken>> RequestToken(AuthenticationOptions authentication, CancellationToken cancellationToken)
     {
-        var authentication = configurationState.Current.Authentication;
         if (string.IsNullOrWhiteSpace(authentication.ClientId) || string.IsNullOrWhiteSpace(authentication.ClientSecret))
         {
             return new Error(ErrorType.Failure, "MerchantProcessing authentication requires ClientId and ClientSecret.");
         }
 
-        var tokenResult = await securityServiceClient.GetToken(
+        var tokenResult = await createSecurityServiceClient().GetToken(
             authentication.ClientId,
             authentication.ClientSecret,
             cancellationToken);
@@ -82,8 +86,12 @@ public sealed class SharedAccessTokenProvider(
         return Results.Ok(new CachedToken(token.AccessToken, DateTimeOffset.UtcNow.AddSeconds(Convert.ToInt32(token.ExpiresIn))));
     }
 
-    private static bool IsTokenValid(CachedToken? token) =>
-        token is not null && token.ExpiresUtc > DateTimeOffset.UtcNow.AddMinutes(2);
+    private static bool IsTokenValid(TokenCache? cached, MerchantProcessingOptions settings) =>
+        cached is not null && cached.Token.ExpiresUtc > DateTimeOffset.UtcNow.AddMinutes(2) &&
+        cached.ClientId == settings.Authentication.ClientId && cached.ClientSecret == settings.Authentication.ClientSecret &&
+        cached.SecurityService == settings.ServiceEndpoints.SecurityService;
+
+    private sealed record TokenCache(CachedToken Token, string ClientId, string ClientSecret, string SecurityService);
 
     public sealed record CachedToken(string AccessToken, DateTimeOffset ExpiresUtc);
 }

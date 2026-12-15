@@ -4,7 +4,8 @@ namespace TransactionProcessing.MerchantFileProcessor.Configuration;
 
 public static class MerchantProcessingOptionsValidator {
     public static bool Validate(MerchantProcessingOptions options) {
-        return HasValidAuthentication(options)
+        return options.ServiceEndpoints is not null
+            && HasValidAuthentication(options)
             && HasValidFileProcessing(options)
             && HasValidTransactionGeneration(options)
             && HasValidPolling(options)

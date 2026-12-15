@@ -24,7 +24,7 @@ public interface IFileProcessingClient
 }
 
 public sealed class FileProcessingClient(
-    IFileProcessorClient fileProcessorClient,
+    Func<IFileProcessorClient> createFileProcessorClient,
     IMerchantProcessingConfigurationState configurationState) : IFileProcessingClient
 {
     public async Task<Result<Guid>> Upload(MerchantOptions merchant,
@@ -50,7 +50,7 @@ public sealed class FileProcessingClient(
             UploadDateTime = DateTime.UtcNow
         };
 
-        Result<Guid> result = await fileProcessorClient.UploadFile(accessToken, file.FileName, file.Content, request, cancellationToken);
+        Result<Guid> result = await createFileProcessorClient().UploadFile(accessToken, file.FileName, file.Content, request, cancellationToken);
 
         if (!result.IsSuccess())
         {
@@ -65,7 +65,7 @@ public sealed class FileProcessingClient(
                                                                           Guid fileId,
                                                                           CancellationToken cancellationToken)
     {
-        Result<FileDetails> result = await fileProcessorClient.GetFile(accessToken, estateId, fileId, cancellationToken);
+        Result<FileDetails> result = await createFileProcessorClient().GetFile(accessToken, estateId, fileId, cancellationToken);
 
         if (result.Value is not Success<FileDetails> { Value: { } fileDetails })
         {

@@ -5,6 +5,8 @@ public sealed class MerchantProcessingOptions {
 
     public AuthenticationOptions Authentication { get; init; } = new();
 
+    public ServiceEndpointOptions ServiceEndpoints { get; set; } = new();
+
     public FileProcessingOptions FileProcessing { get; init; } = new();
 
     public TransactionGenerationOptions TransactionGeneration { get; init; } = new();
