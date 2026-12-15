@@ -54,6 +54,11 @@ public sealed class SharedAccessTokenProvider(
     private async Task<Result<CachedToken>> RequestToken(CancellationToken cancellationToken)
     {
         var authentication = configurationState.Current.Authentication;
+        if (string.IsNullOrWhiteSpace(authentication.ClientId) || string.IsNullOrWhiteSpace(authentication.ClientSecret))
+        {
+            return new Error(ErrorType.Failure, "MerchantProcessing authentication requires ClientId and ClientSecret.");
+        }
+
         var tokenResult = await securityServiceClient.GetToken(
             authentication.ClientId,
             authentication.ClientSecret,
@@ -61,7 +66,12 @@ public sealed class SharedAccessTokenProvider(
 
         if (tokenResult.Value is not Success<TokenResponse> { Value: { } token })
         {
-            return new Error(ErrorType.Failure, "Security service client failed to retrieve an access token.");
+            return tokenResult.Value switch
+            {
+                Error error => error,
+                ErrorList errors => errors,
+                _ => new Error(ErrorType.Failure, "Security service client returned an uninitialized token result.")
+            };
         }
 
         if (string.IsNullOrWhiteSpace(token.AccessToken))
