@@ -1,3 +1,5 @@
+extern alias CentralLoggingApi;
+
 using CentralLogging.Api.Data;
 using System.Diagnostics;
 using System.Net;
@@ -11,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.MsSql;
+using ApiProgram = CentralLoggingApi::Program;
 
 namespace CentralLogging.Tests.Api;
 
@@ -22,7 +25,7 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
     private const String SqlServerImage = "mcr.microsoft.com/mssql/server:2022-CU14-ubuntu-22.04";
     private static readonly String SqlServerPassword = $"Aa1!{Convert.ToHexString(RandomNumberGenerator.GetBytes(24))}";
 
-    private WebApplicationFactory<Program>? Factory;
+    private WebApplicationFactory<ApiProgram>? Factory;
     private MsSqlContainer? Container;
     private String? CertificatePath;
     private static readonly String CertificatePassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -183,7 +186,7 @@ public sealed class SqlServerApiFixture : IAsyncLifetime
             await this.Container.DisposeAsync();
     }
 
-    private sealed class CentralLoggingApiFactory(String connectionString) : WebApplicationFactory<Program>
+    private sealed class CentralLoggingApiFactory(String connectionString) : WebApplicationFactory<ApiProgram>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {

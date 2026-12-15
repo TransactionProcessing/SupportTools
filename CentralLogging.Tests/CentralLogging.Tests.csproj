@@ -17,7 +17,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\CentralLogging.Api\CentralLogging.Api.csproj" />
+    <ProjectReference Include="..\CentralLogging.Api\CentralLogging.Api.csproj">
+      <Aliases>global,CentralLoggingApi</Aliases>
+    </ProjectReference>
     <ProjectReference Include="..\CentralLogging.Forwarder\CentralLogging.Forwarder.csproj" />
   </ItemGroup>
 </Project>
