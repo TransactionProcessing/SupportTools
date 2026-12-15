@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -14,6 +14,8 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
     <PackageReference Include="TransactionProcessing.CertificateDefaults" Version="2026.11.9" />
+    <PackageReference Include="TransactionProcessing.ConfigurationService" Version="2026.12.4" />
+    <PackageReference Include="TransactionProcessing.Shared" Version="2026.12.4" />
   </ItemGroup>
 
   <ItemGroup>
