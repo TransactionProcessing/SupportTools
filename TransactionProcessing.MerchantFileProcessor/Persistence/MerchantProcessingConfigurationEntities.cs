@@ -1,5 +1,14 @@
 namespace TransactionProcessing.MerchantFileProcessor.Persistence;
 
+public sealed class MerchantProcessingServiceEndpointsRecord
+{
+    public int Id { get; set; }
+    public string SecurityService { get; set; } = string.Empty;
+    public string TransactionProcessorApi { get; set; } = string.Empty;
+    public string FileProcessorApi { get; set; } = string.Empty;
+    public DateTimeOffset UpdatedUtc { get; set; }
+}
+
 public sealed class MerchantProcessingAuthenticationRecord
 {
     public int Id { get; set; }

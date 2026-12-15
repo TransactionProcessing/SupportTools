@@ -11,6 +11,8 @@ public sealed class MerchantFileProcessorDbContext(DbContextOptions<MerchantFile
 
     public DbSet<MerchantProcessingAuthenticationRecord> MerchantProcessingAuthenticationRecords => this.Set<MerchantProcessingAuthenticationRecord>();
 
+    public DbSet<MerchantProcessingServiceEndpointsRecord> MerchantProcessingServiceEndpointsRecords => this.Set<MerchantProcessingServiceEndpointsRecord>();
+
     public DbSet<MerchantProcessingFileProcessingRecord> MerchantProcessingFileProcessingRecords => this.Set<MerchantProcessingFileProcessingRecord>();
 
     public DbSet<MerchantProcessingTransactionGenerationRecord> MerchantProcessingTransactionGenerationRecords => this.Set<MerchantProcessingTransactionGenerationRecord>();
@@ -42,6 +44,12 @@ public sealed class MerchantFileProcessorDbContext(DbContextOptions<MerchantFile
         ConfigureFileSendRecord(modelBuilder.Entity<FileSendRecord>());
         ConfigureFileSendRecordLineStatus(modelBuilder.Entity<FileSendRecordLineStatus>());
         ConfigureMerchantProcessingAuthenticationRecord(modelBuilder.Entity<MerchantProcessingAuthenticationRecord>());
+        var endpoints = modelBuilder.Entity<MerchantProcessingServiceEndpointsRecord>();
+        endpoints.ToTable("MerchantProcessingServiceEndpointsRecords");
+        endpoints.HasKey(record => record.Id);
+        endpoints.Property(record => record.SecurityService).IsRequired();
+        endpoints.Property(record => record.TransactionProcessorApi).IsRequired();
+        endpoints.Property(record => record.FileProcessorApi).IsRequired();
         ConfigureMerchantProcessingFileProcessingRecord(modelBuilder.Entity<MerchantProcessingFileProcessingRecord>());
         ConfigureMerchantProcessingTransactionGenerationRecord(modelBuilder.Entity<MerchantProcessingTransactionGenerationRecord>());
         ConfigureMerchantProcessingFileStatusPollingRecord(modelBuilder.Entity<MerchantProcessingFileStatusPollingRecord>());

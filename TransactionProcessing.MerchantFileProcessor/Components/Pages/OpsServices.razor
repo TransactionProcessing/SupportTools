@@ -1,0 +1,57 @@
+@page "/ops/config/services"
+@using Microsoft.AspNetCore.Components.Forms
+@inject IMerchantProcessingConfigurationStore ConfigurationStore
+@inject NavigationManager Navigation
+
+<PageTitle>Merchant File Processor - Service URLs</PageTitle>
+
+<div class="page-shell">
+    <section class="hero-card">
+        <div class="hero-copy">
+            <div class="eyebrow">Configuration</div>
+            <h1>Service URLs</h1>
+            <p>These addresses are stored in SQLite and used by the service clients.</p>
+        </div>
+    </section>
+    @if (options is null)
+    {
+        <section class="panel">Loading service URLs...</section>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(status))
+        {
+            <section class="panel notice-panel">@status</section>
+        }
+        <section class="panel">
+            <form method="post" action="/api/configuration/service-endpoints" class="config-form">
+                <AntiforgeryToken />
+                <div class="form-grid">
+                    <label><span>Security Service</span><input name="SecurityService" type="url" required class="text-input" value="@options.SecurityService" /></label>
+                    <label><span>Transaction Processor API</span><input name="TransactionProcessorApi" type="url" required class="text-input" value="@options.TransactionProcessorApi" /></label>
+                    <label><span>File Processor API</span><input name="FileProcessorApi" type="url" required class="text-input" value="@options.FileProcessorApi" /></label>
+                </div>
+                <p class="muted">Use absolute HTTP or HTTPS addresses. HTTPS is recommended.</p>
+                <div class="form-actions">
+                    <button type="submit" class="primary-button">Save service URLs</button>
+                    <a class="secondary-button" href="/ops/config">Back to configuration hub</a>
+                </div>
+            </form>
+        </section>
+    }
+</div>
+
+@code {
+    private ServiceEndpointOptions? options;
+    private string? status;
+
+    protected override async Task OnInitializedAsync()
+    {
+        options = (await ConfigurationStore.GetCurrentSnapshotAsync(CancellationToken.None)).Options.ServiceEndpoints;
+        var query = Navigation.ToAbsoluteUri(Navigation.Uri).Query;
+        if (query.Contains("saved=1", StringComparison.OrdinalIgnoreCase))
+            status = "Service URLs saved.";
+        else if (query.StartsWith("?error=", StringComparison.OrdinalIgnoreCase))
+            status = Uri.UnescapeDataString(query[7..]);
+    }
+}

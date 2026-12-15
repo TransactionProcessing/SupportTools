@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Antiforgery;
 using TransactionProcessing.MerchantFileProcessor.Configuration;
 using Microsoft.Extensions.Primitives;
 
@@ -9,12 +10,44 @@ public static class ConfigurationManagementEndpointRouteBuilderExtensions
     public static IEndpointRouteBuilder MapConfigurationManagementEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/api/configuration/runtime", HandleRuntimeConfigurationAsync);
+        endpoints.MapPost("/api/configuration/service-endpoints", HandleServiceEndpointsAsync);
         endpoints.MapPost("/api/configuration/merchants", HandleMerchantConfigurationAsync);
         endpoints.MapPost("/api/configuration/contracts", HandleContractConfigurationAsync);
         endpoints.MapPost("/api/configuration/file-profiles", HandleFileProfileConfigurationAsync);
         endpoints.MapPost("/api/configuration/file-profiles/{fileProfileId}/fields/{section}", HandleFileProfileFieldConfigurationAsync);
 
         return endpoints;
+    }
+
+    private static async Task<IResult> HandleServiceEndpointsAsync(
+        HttpRequest request, IAntiforgery antiforgery, IMerchantProcessingConfigurationStore configurationStore, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await antiforgery.ValidateRequestAsync(request.HttpContext);
+        }
+        catch (AntiforgeryValidationException)
+        {
+            return Results.BadRequest("Invalid form token. Reload the page and try again.");
+        }
+        var form = await request.ReadFormAsync(cancellationToken);
+        var endpoints = new ServiceEndpointOptions
+        {
+            SecurityService = GetRequired(form, "SecurityService"),
+            TransactionProcessorApi = GetRequired(form, "TransactionProcessorApi"),
+            FileProcessorApi = GetRequired(form, "FileProcessorApi")
+        };
+        if (!ServiceEndpointOptions.IsValidUrl(endpoints.SecurityService) ||
+            !ServiceEndpointOptions.IsValidUrl(endpoints.TransactionProcessorApi) ||
+            !ServiceEndpointOptions.IsValidUrl(endpoints.FileProcessorApi))
+        {
+            return Results.Redirect("/ops/config/services?error=" + Uri.EscapeDataString("Enter valid absolute HTTP or HTTPS URLs without credentials, queries or fragments."));
+        }
+
+        var snapshot = await configurationStore.GetCurrentSnapshotAsync(cancellationToken);
+        var options = Clone(snapshot.Options);
+        options.ServiceEndpoints = endpoints;
+        return await SaveWithRedirectAsync(configurationStore, options, "/ops/config/services", cancellationToken);
     }
 
     private static async Task<IResult> HandleRuntimeConfigurationAsync(
@@ -28,6 +61,7 @@ public static class ConfigurationManagementEndpointRouteBuilderExtensions
         var template = Clone(snapshot.Options);
         var options = new MerchantProcessingOptions
         {
+            ServiceEndpoints = template.ServiceEndpoints,
             Authentication = new AuthenticationOptions
             {
                 ClientId = form["ClientId"].ToString(),
@@ -265,6 +299,12 @@ public static class ConfigurationManagementEndpointRouteBuilderExtensions
     private static MerchantProcessingOptions Clone(MerchantProcessingOptions options) =>
         new()
         {
+            ServiceEndpoints = new ServiceEndpointOptions
+            {
+                SecurityService = options.ServiceEndpoints.SecurityService,
+                TransactionProcessorApi = options.ServiceEndpoints.TransactionProcessorApi,
+                FileProcessorApi = options.ServiceEndpoints.FileProcessorApi
+            },
             Authentication = new AuthenticationOptions
             {
                 ClientId = options.Authentication.ClientId,

@@ -111,6 +111,10 @@ public sealed class MerchantProcessingConfigurationStore(
     private MerchantProcessingConfigurationSnapshot BuildBootstrapSnapshot()
     {
         var seedOptions = configuration.GetSection(MerchantProcessingOptions.SectionName).Get<MerchantProcessingOptions>() ?? new MerchantProcessingOptions();
+        if (!configuration.GetSection("MerchantProcessing:ServiceEndpoints").Exists())
+        {
+            seedOptions.ServiceEndpoints = ReadLegacyServiceEndpoints();
+        }
         var updatedUtc = DateTimeOffset.UtcNow;
         var json = JsonSerializer.Serialize(seedOptions, jsonSerializerOptions);
         return new MerchantProcessingConfigurationSnapshot(seedOptions, json, updatedUtc);
@@ -193,9 +197,17 @@ public sealed class MerchantProcessingConfigurationStore(
         var headerFieldRecords = await LoadFieldRecordsAsync(dbContext.MerchantProcessingFileProfileHeaderFieldRecords, cancellationToken);
         var trailerFieldRecords = await LoadFieldRecordsAsync(dbContext.MerchantProcessingFileProfileTrailerFieldRecords, cancellationToken);
         var merchantRunTimes = await LoadRunTimesAsync(dbContext, cancellationToken);
+        var endpoints = await dbContext.MerchantProcessingServiceEndpointsRecords.AsNoTracking()
+            .FirstOrDefaultAsync(record => record.Id == 1, cancellationToken);
 
         var options = new MerchantProcessingOptions
         {
+            ServiceEndpoints = endpoints is null ? ReadLegacyServiceEndpoints() : new ServiceEndpointOptions
+            {
+                SecurityService = endpoints.SecurityService,
+                TransactionProcessorApi = endpoints.TransactionProcessorApi,
+                FileProcessorApi = endpoints.FileProcessorApi
+            },
             Authentication = new AuthenticationOptions
             {
                 ClientId = data.Authentication!.ClientId,
@@ -296,6 +308,10 @@ public sealed class MerchantProcessingConfigurationStore(
 
         var options = JsonSerializer.Deserialize<MerchantProcessingOptions>(record.ConfigurationJson, jsonSerializerOptions)
             ?? throw new InvalidOperationException("Stored MerchantProcessing configuration could not be deserialised.");
+        if (string.IsNullOrWhiteSpace(options.ServiceEndpoints?.SecurityService))
+        {
+            options.ServiceEndpoints = ReadLegacyServiceEndpoints();
+        }
 
         var updatedUtc = record.UpdatedUtc;
         var json = JsonSerializer.Serialize(options, jsonSerializerOptions);
@@ -376,6 +392,14 @@ public sealed class MerchantProcessingConfigurationStore(
         DateTimeOffset updatedUtc,
         CancellationToken cancellationToken)
     {
+        dbContext.MerchantProcessingServiceEndpointsRecords.Add(new MerchantProcessingServiceEndpointsRecord
+        {
+            Id = 1,
+            SecurityService = options.ServiceEndpoints.SecurityService,
+            TransactionProcessorApi = options.ServiceEndpoints.TransactionProcessorApi,
+            FileProcessorApi = options.ServiceEndpoints.FileProcessorApi,
+            UpdatedUtc = updatedUtc
+        });
         dbContext.MerchantProcessingAuthenticationRecords.Add(new MerchantProcessingAuthenticationRecord
         {
             Id = 1,
@@ -560,6 +584,7 @@ public sealed class MerchantProcessingConfigurationStore(
 
     private static async Task ClearConfigurationTablesAsync(MerchantFileProcessorDbContext dbContext, CancellationToken cancellationToken)
     {
+        await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM MerchantProcessingServiceEndpointsRecords;", cancellationToken);
         await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM MerchantProcessingMerchantRunTimes;", cancellationToken);
         await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM MerchantProcessingMerchants;", cancellationToken);
         await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM MerchantProcessingFileProfileTrailerFields;", cancellationToken);
@@ -573,6 +598,9 @@ public sealed class MerchantProcessingConfigurationStore(
         await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM MerchantProcessingFileStatusPollingRecords;", cancellationToken);
         await dbContext.Database.ExecuteSqlRawAsync("DELETE FROM MerchantProcessingMerchantScanRecords;", cancellationToken);
     }
+
+    private ServiceEndpointOptions ReadLegacyServiceEndpoints() =>
+        configuration.GetSection("ApiConfiguration").Get<ServiceEndpointOptions>() ?? new ServiceEndpointOptions();
 
     private static DateTimeOffset MaxUtc(params IEnumerable<DateTimeOffset>?[] sources)
     {

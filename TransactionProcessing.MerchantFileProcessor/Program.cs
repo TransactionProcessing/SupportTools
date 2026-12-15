@@ -85,12 +85,20 @@ try
     builder.Services.AddSingleton<Func<string, string>>(sp =>
     {
         var apiConfiguration = sp.GetRequiredService<IConfiguration>().GetSection("ApiConfiguration");
+        var processingState = sp.GetRequiredService<IMerchantProcessingConfigurationState>();
 
         return configSetting =>
         {
             if (string.IsNullOrWhiteSpace(configSetting))
             {
                 return string.Empty;
+            }
+
+            if (processingState.IsLoaded && (configSetting.Equals("SecurityService", StringComparison.OrdinalIgnoreCase) ||
+                configSetting.Equals("TransactionProcessorApi", StringComparison.OrdinalIgnoreCase) ||
+                configSetting.Equals("FileProcessorApi", StringComparison.OrdinalIgnoreCase)))
+            {
+                return processingState.Current.ServiceEndpoints.Resolve(configSetting);
             }
 
             var child = apiConfiguration.GetChildren()
@@ -117,6 +125,9 @@ try
     builder.Services.RegisterHttpClient<IFileProcessorClient, FileProcessorClient>();
     builder.Services.RegisterHttpClient<ISecurityServiceClient, SecurityServiceClient>();
     builder.Services.RegisterHttpClient<ITransactionProcessorClient, TransactionProcessorClient>();
+    builder.Services.AddSingleton<Func<ISecurityServiceClient>>(sp => () => sp.GetRequiredService<ISecurityServiceClient>());
+    builder.Services.AddSingleton<Func<ITransactionProcessorClient>>(sp => () => sp.GetRequiredService<ITransactionProcessorClient>());
+    builder.Services.AddSingleton<Func<IFileProcessorClient>>(sp => () => sp.GetRequiredService<IFileProcessorClient>());
     builder.Services.AddSingleton<IAccessTokenProvider, SharedAccessTokenProvider>();
     builder.Services.AddSingleton<ITransactionGenerator, RandomTransactionGenerator>();
     builder.Services.AddSingleton<IFileStatusStore, FileStatusStore>();
@@ -316,6 +327,16 @@ static async Task EnsureMerchantProcessingCoreTablesAsync(
     MerchantFileProcessorDbContext dbContext,
     CancellationToken cancellationToken)
 {
+    await dbContext.Database.ExecuteSqlRawAsync(
+        """
+        CREATE TABLE IF NOT EXISTS MerchantProcessingServiceEndpointsRecords (
+            Id INTEGER NOT NULL CONSTRAINT PK_MerchantProcessingServiceEndpointsRecords PRIMARY KEY,
+            SecurityService TEXT NOT NULL,
+            TransactionProcessorApi TEXT NOT NULL,
+            FileProcessorApi TEXT NOT NULL,
+            UpdatedUtc TEXT NOT NULL
+        );
+        """, cancellationToken);
     await dbContext.Database.ExecuteSqlRawAsync(
         """
         CREATE TABLE IF NOT EXISTS MerchantProcessingAuthenticationRecords (

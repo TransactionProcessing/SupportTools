@@ -16,7 +16,7 @@ public interface IMerchantContractDataClient
 }
 
 public sealed class MerchantContractDataClient(
-    ITransactionProcessorClient transactionProcessorClient) : IMerchantContractDataClient
+    Func<ITransactionProcessorClient> createTransactionProcessorClient) : IMerchantContractDataClient
 {
     public async Task<Result<IReadOnlyList<ContractOptions>>> GetContracts(
         MerchantOptions merchant,
@@ -25,7 +25,7 @@ public sealed class MerchantContractDataClient(
     {
         Logger.LogInformation($"Requesting merchant contracts from TransactionProcessor for merchant {merchant.MerchantId} in estate {merchant.EstateId}");
 
-        var result = await transactionProcessorClient.GetMerchantContracts(
+        var result = await createTransactionProcessorClient().GetMerchantContracts(
             accessToken,
             merchant.GetEstateGuid(),
             merchant.GetMerchantGuid(),

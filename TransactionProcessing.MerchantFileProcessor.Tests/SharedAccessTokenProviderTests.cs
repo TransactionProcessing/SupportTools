@@ -15,7 +15,7 @@ public sealed class SharedAccessTokenProviderTests
         var security = new Mock<ISecurityServiceClient>(MockBehavior.Strict);
         security.Setup(client => client.GetToken("client", "secret", CancellationToken.None))
             .ReturnsAsync(new Error(ErrorType.Failure, "invalid_client"));
-        var provider = new SharedAccessTokenProvider(security.Object, CreateState("client", "secret"));
+        var provider = new SharedAccessTokenProvider(() => security.Object, CreateState("client", "secret"));
 
         var result = await provider.GetAccessToken(CancellationToken.None);
 
@@ -26,7 +26,7 @@ public sealed class SharedAccessTokenProviderTests
     public async Task GetAccessToken_reports_missing_credentials_without_calling_security_service()
     {
         var security = new Mock<ISecurityServiceClient>(MockBehavior.Strict);
-        var provider = new SharedAccessTokenProvider(security.Object, CreateState("client", ""));
+        var provider = new SharedAccessTokenProvider(() => security.Object, CreateState("client", ""));
 
         var result = await provider.GetAccessToken(CancellationToken.None);
 

@@ -19,7 +19,7 @@ public interface IMerchantDepositClient
 }
 
 public sealed class MerchantDepositClient(
-    ITransactionProcessorClient transactionProcessorClient) : IMerchantDepositClient
+    Func<ITransactionProcessorClient> createTransactionProcessorClient) : IMerchantDepositClient
 {
     public async Task<Result> MakeDeposit(
         MerchantOptions merchant,
@@ -43,7 +43,7 @@ public sealed class MerchantDepositClient(
 
         Logger.LogInformation($"Making merchant deposit of {amount:0.00} for merchant {merchant.MerchantId} using reference {reference}");
 
-        var result = await transactionProcessorClient.MakeMerchantDeposit(
+        var result = await createTransactionProcessorClient().MakeMerchantDeposit(
             accessToken,
             merchant.GetEstateGuid(),
             merchant.GetMerchantGuid(),
