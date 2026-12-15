@@ -20,21 +20,24 @@ bool isIntegrationTest = builder.Environment.IsEnvironment("IntegrationTest");
 // Now get the values from the config
 IReadOnlySet<IConfigurationProvider> trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration =>
 {
-    configuration.AddConfigurationService(options => {
-        string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
-        string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)
-            ? configuration["ConfigurationHost:BaseAddress"]!
-            : configServiceUrl;
-        options.BaseAddress = new Uri(baseAddress);
-        options.ServiceId = configuration["ConfigurationHost:ServiceId"]!;
-        options.ApiKey = configuration["ConfigurationHost:ApiKey"]!;
+    if (!builder.Environment.IsEnvironment("Testing"))
+    {
+        configuration.AddConfigurationService(options => {
+            string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
+            string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)
+                ? configuration["ConfigurationHost:BaseAddress"]!
+                : configServiceUrl;
+            options.BaseAddress = new Uri(baseAddress);
+            options.ServiceId = configuration["ConfigurationHost:ServiceId"]!;
+            options.ApiKey = configuration["ConfigurationHost:ApiKey"]!;
 
-        if (isIntegrationTest) {
-            options.HttpClient = new HttpClient(new HttpClientHandler {
-                                                                          ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
-                                                                      });
-        }
-    });
+            if (isIntegrationTest) {
+                options.HttpClient = new HttpClient(new HttpClientHandler {
+                    ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
+                });
+            }
+        });
+    }
 
     configuration.AddInMemoryCollection(new Dictionary<string, string?> {
                                                                             ["HealthMonitoring:Service:Version"] =
