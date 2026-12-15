@@ -8,7 +8,7 @@ HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
 bool isIntegrationTest = builder.Environment.IsEnvironment("IntegrationTest");
 // Now get the values from the config
-IReadOnlySet<IConfigurationProvider> trackedProviders = builder.Configuration.TrackConfigurationProviders(configuration => {
+builder.Configuration.TrackConfigurationProviders(configuration => {
     configuration.AddConfigurationService(options => {
         string? configServiceUrl = Environment.GetEnvironmentVariable("CONFIG_SERVICE_URL");
         string baseAddress = string.IsNullOrWhiteSpace(configServiceUrl)

@@ -63,9 +63,6 @@ builder.Logging.AddProvider(new TraceFileLoggerProvider(traceDirectory, "central
 builder.Services.AddWindowsService(options => options.ServiceName = "Central Logging API");
 
 builder.WebHost.ConfigureTransactionProcessingHttps();
-//builder.WebHost.ConfigureKestrel(options => {
-//    options.ListenAnyIP(7100, listenOptions => listenOptions.UseHttps());
-//});
 
 String? configuredConnectionString = builder.Configuration.GetConnectionString("CentralLogs");
 if (String.IsNullOrWhiteSpace(configuredConnectionString))
@@ -196,6 +193,7 @@ app.MapGet("/api/logs/export", LogEndpoints.ExportAsync);
 app.MapGet("/api/logs/aggregates", LogEndpoints.AggregateAsync);
 app.MapGet("/api/logs/fields", LogEndpoints.GetStructuredFieldsAsync);
 app.MapGet("/api/logs/services", LogEndpoints.GetServicesAsync);
+app.MapConfigurationEndpoint(trackedProviders);
 
 app.Run();
 
