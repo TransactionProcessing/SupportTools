@@ -2,11 +2,10 @@
   "profiles": {
     "CentralLogging.Api": {
       "commandName": "Project",
-      "launchBrowser": true,
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development"
-      },
-      "applicationUrl": "https://localhost:7100"
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "URLS": "https://localhost:8100"
+      }      
     }
   }
 }
