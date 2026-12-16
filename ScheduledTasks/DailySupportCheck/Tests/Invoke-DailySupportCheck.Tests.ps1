@@ -66,6 +66,10 @@ Describe 'Daily support check' {
             'Subscription Service'
             'KurrentDB Projections'
             'Scheduled Tasks'
+            'Smallstep CA Health'
+            'Smallstep CA Service'
+            'Smallstep Certificate Expiry'
+            'Smallstep Certificate Renewal'
             'KurrentDB Write Activity'
             'Template Configuration'
         )
