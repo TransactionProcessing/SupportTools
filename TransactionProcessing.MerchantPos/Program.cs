@@ -68,8 +68,6 @@ try
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<Func<string, string>>(sp =>
     {
-        var apiConfiguration = sp.GetRequiredService<IConfiguration>().GetSection("ApiConfiguration");
-
         return configSetting =>
         {
             if (string.IsNullOrWhiteSpace(configSetting))
@@ -77,10 +75,15 @@ try
                 return string.Empty;
             }
 
-            var child = apiConfiguration.GetChildren()
-                .FirstOrDefault(c => string.Equals(c.Key, configSetting, StringComparison.OrdinalIgnoreCase));
-
-            return child?.Value ?? string.Empty;
+            var apiConfiguration = sp.GetRequiredService<MerchantPosSettingsStore>().Current.ApiConfiguration;
+            return configSetting.ToUpperInvariant() switch
+            {
+                "SECURITYSERVICE" => apiConfiguration.SecurityService,
+                "TRANSACTIONPROCESSORACL" => apiConfiguration.TransactionProcessorACL,
+                "TRANSACTIONPROCESSORAPI" => apiConfiguration.TransactionProcessorApi,
+                "TESTHOST" => apiConfiguration.TestHost,
+                _ => string.Empty
+            };
         };
     });
 
