@@ -4,7 +4,7 @@ This rollout enables HTTPS listeners for CentralLogging API, HealthMonitoring, M
 
 ## Certificates and deployment configuration
 
-The four hosts use `TransactionProcessing.CertificateDefaults` version `2026.11.9`. Each reads its certificate from the host environment variables `ServiceOptions__KestrelOptions__Path` and `ServiceOptions__KestrelOptions__Password`; these map to `ServiceOptions:KestrelOptions:Path` and `Password`. The PFX must contain exactly one certificate with its private key and the required intermediate certificates. Its DNS names must match the URLs clients use. Do not put the root CA in the served chain.
+The four hosts use `TransactionProcessing.CertificateDefaults` version `2026.12.5`. Each reads its certificate from the host environment variables `ServiceOptions__KestrelOptions__Path` and `ServiceOptions__KestrelOptions__Password`; these map to `ServiceOptions:KestrelOptions:Path` and `Password`. The PFX must contain exactly one certificate with its private key and the required intermediate certificates. Its DNS names must match the URLs clients use. Do not put the root CA in the served chain.
 
 For development and staging, issue certificates from the shared Development CA and install that CA root in each caller's OS trust store. Use the existing production PKI in production. Keep certificate files outside source control, readable only by the Windows service identity, SYSTEM, and administrators. The deployment workflows do not copy certificate details; configure the two variables at machine scope on each deployment server so the Windows services inherit them when they start. The Windows services created by these workflows run as LocalSystem unless the service account is changed separately.
 
@@ -61,4 +61,21 @@ For KurrentDB records, identify affected service IDs in the HealthMonitoring UI 
 5. Confirm plain HTTP requests fail, HTTPS requests with trusted roots and matching hostnames succeed, and untrusted roots or hostname mismatches fail.
 6. Confirm Forwarder ingestion, MerchantPos/MerchantFileProcessor API calls, HealthMonitoring health polls, and KurrentDB `/info` requests succeed over HTTPS. Check service registrations and the MerchantPos SQLite settings after first startup.
 
-An invalid or missing certificate prevents host startup. Certificate renewal requires updating the deployed PFX (and password secret if changed) and restarting the host.
+An invalid or missing certificate prevents host startup.
+
+## Certificate rotation
+
+HealthMonitoring, MerchantFileProcessor and MerchantPos enable `ServiceOptions:KestrelOptions:ReloadEnabled` in their appsettings. They check for a replacement during the final hour of the active certificate's validity. Live rotation requires `TransactionProcessing.CertificateDefaults` version `2026.12.5` or later.
+
+CentralLogging API obtains its configuration from the Configuration Service. Supply the following keys for that service there when enabling rotation:
+
+| Key | Value |
+|---|---|
+| `ServiceOptions:KestrelOptions:ReloadEnabled` | `true` |
+| `ServiceOptions:KestrelOptions:ReloadBeforeExpiry` | `01:00:00` |
+
+CentralLogging Forwarder is a client and requires no server certificate rotation settings.
+
+After deploying the rotation-enabled package, atomically replace the PFX at its configured path. Keep the password unchanged unless the configuration provider can refresh the password in the running process. The shared package checks every five seconds within the expiry window, retaining the active certificate if the replacement is unavailable or invalid. New TLS handshakes use the accepted replacement. Existing connections continue using their established TLS session. Monitor reload warnings and expiry, and restart the service if a valid replacement cannot be loaded before expiry.
+
+Rotation applies to the shared Kestrel HTTPS defaults over HTTP/1.1 and HTTP/2. HTTP/3 and explicitly configured endpoint certificates require separate consideration.
