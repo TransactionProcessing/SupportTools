@@ -44,7 +44,11 @@ public sealed class MerchantPosSettingsStore
 
         var loaded = JsonSerializer.Deserialize<MerchantPosSettingsSnapshot>(record.Json, _serializerOptions);
         _current = loaded ?? defaults;
-        _current = MergeWithDefaults(_current, defaults);
+        _current.EnsureDefaults();
+        if (string.IsNullOrWhiteSpace(_current.ConnectionStrings.SettingsDb))
+        {
+            _current.ConnectionStrings.SettingsDb = defaults.ConnectionStrings.SettingsDb;
+        }
         if (UpgradeLegacyHttpApiUrls(_current.ApiConfiguration))
         {
             await SaveAsync(_current, cancellationToken);
@@ -111,15 +115,6 @@ public sealed class MerchantPosSettingsStore
             : path.Trim();
     }
 
-    private static MerchantPosSettingsSnapshot MergeWithDefaults(MerchantPosSettingsSnapshot snapshot, MerchantPosSettingsSnapshot defaults)
-    {
-        ApplyWorkerDefaults(snapshot.WorkerSettings ??= new WorkerSettings(), defaults.WorkerSettings);
-        ApplyApiDefaults(snapshot.ApiConfiguration ??= new ApiConfigurationSettings(), defaults.ApiConfiguration);
-        ApplyConnectionStringDefaults(snapshot.ConnectionStrings ??= new ConnectionStringsSettings(), defaults.ConnectionStrings);
-        snapshot.EnsureDefaults();
-        return snapshot;
-    }
-
     private static bool UpgradeLegacyHttpApiUrls(ApiConfigurationSettings settings)
     {
         var changed = false;
@@ -139,35 +134,6 @@ public sealed class MerchantPosSettingsStore
 
         changed = true;
         return $"https://{value[7..]}";
-    }
-
-    private static void ApplyWorkerDefaults(WorkerSettings current, WorkerSettings defaults)
-    {
-        current.ClientId = string.IsNullOrWhiteSpace(current.ClientId) ? defaults.ClientId : current.ClientId;
-        current.ClientSecret = string.IsNullOrWhiteSpace(current.ClientSecret) ? defaults.ClientSecret : current.ClientSecret;
-        current.ServiceClientId = string.IsNullOrWhiteSpace(current.ServiceClientId) ? defaults.ServiceClientId : current.ServiceClientId;
-        current.ServiceClientSecret = string.IsNullOrWhiteSpace(current.ServiceClientSecret) ? defaults.ServiceClientSecret : current.ServiceClientSecret;
-        current.MerchantScanIntervalSeconds = current.MerchantScanIntervalSeconds <= 0
-            ? defaults.MerchantScanIntervalSeconds
-            : current.MerchantScanIntervalSeconds;
-        if (current.Merchants is null || current.Merchants.Count == 0)
-        {
-            current.Merchants = defaults.Merchants;
-        }
-    }
-
-    private static void ApplyApiDefaults(ApiConfigurationSettings current, ApiConfigurationSettings defaults)
-    {
-        current.SecurityService = string.IsNullOrWhiteSpace(current.SecurityService) ? defaults.SecurityService : current.SecurityService;
-        current.TransactionProcessorACL = string.IsNullOrWhiteSpace(current.TransactionProcessorACL) ? defaults.TransactionProcessorACL : current.TransactionProcessorACL;
-        current.TransactionProcessorApi = string.IsNullOrWhiteSpace(current.TransactionProcessorApi) ? defaults.TransactionProcessorApi : current.TransactionProcessorApi;
-        current.TestHost = string.IsNullOrWhiteSpace(current.TestHost) ? defaults.TestHost : current.TestHost;
-    }
-
-    private static void ApplyConnectionStringDefaults(ConnectionStringsSettings current, ConnectionStringsSettings defaults)
-    {
-        current.MerchantDb = string.IsNullOrWhiteSpace(current.MerchantDb) ? defaults.MerchantDb : current.MerchantDb;
-        current.SettingsDb = string.IsNullOrWhiteSpace(current.SettingsDb) ? defaults.SettingsDb : current.SettingsDb;
     }
 
     private MerchantPosSettingsDbContext CreateContext(string settingsDbPath)
