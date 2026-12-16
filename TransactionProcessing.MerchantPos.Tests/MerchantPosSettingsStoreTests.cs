@@ -71,7 +71,7 @@ public sealed class MerchantPosSettingsStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task InitialiseAsync_reloads_saved_overrides_and_fills_blank_values_from_configuration()
+    public async Task InitialiseAsync_preserves_saved_values_even_when_configuration_has_defaults()
     {
         var defaults = new Dictionary<string, string?>
         {
@@ -89,7 +89,7 @@ public sealed class MerchantPosSettingsStoreTests : IDisposable
         await reopened.InitialiseAsync();
 
         reopened.Current.ApiConfiguration.TransactionProcessorACL.ShouldBe("https://override.example");
-        reopened.Current.ApiConfiguration.TestHost.ShouldBe("https://test-host.example");
+        reopened.Current.ApiConfiguration.TestHost.ShouldBe(string.Empty);
         reopened.Current.WorkerSettings.MerchantScanIntervalSeconds.ShouldBe(17);
     }
 
