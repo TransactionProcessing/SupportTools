@@ -1,8 +1,6 @@
 @page "/log-search"
-@using Microsoft.AspNetCore.Authorization
 @using Microsoft.JSInterop
 @using HealthMonitoring.LogSearch
-@attribute [Authorize(Policy = nameof(LogSearchAccess))]
 @inject ICentralLogSearchClient Logs
 @inject IJSRuntime JS
 
