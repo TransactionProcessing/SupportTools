@@ -1,0 +1,129 @@
+@page "/log-search"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.JSInterop
+@using HealthMonitoring.LogSearch
+@attribute [Authorize(Policy = nameof(LogSearchAccess))]
+@inject ICentralLogSearchClient Logs
+@inject IJSRuntime JS
+
+<PageTitle>Log Search · Operational Support</PageTitle>
+<div class="page-heading"><div><p class="eyebrow">CENTRAL LOGGING · HEALTH MONITORING</p><h1>Log Search</h1><p class="muted">Search and inspect events across monitored services.</p></div><span class="log-tag">Time zone · UTC</span></div>
+
+<div class="log-layout">
+    <section class="panel log-filters">
+        <h2>Search filters</h2>
+        <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <div class="log-range">
+                    <label>Time range
+                        <select value="@_range" @onchange="RangeChanged">
+                            <option value="1">Last hour</option><option value="24">Last 24 hours</option>
+                            <option value="168">Last 7 days</option><option value="744">Last 31 days</option><option value="custom">Custom range</option>
+                        </select>
+                    </label>
+                    <label>From (UTC)<input type="datetime-local" @bind="_from" @bind:format="yyyy-MM-ddTHH:mm" @oninput="UseCustomRange" required /></label>
+                    <label>To (UTC)<input type="datetime-local" @bind="_to" @bind:format="yyyy-MM-ddTHH:mm" @oninput="UseCustomRange" required /></label>
+                </div>
+                <div class="log-filter-row">
+                    <label>Service
+                        <select value="@_service" @onchange="ServiceChangedAsync">
+                            <option value="">All services</option>
+                            @foreach (var service in _services) { <option value="@service">@service</option> }
+                        </select>
+                    </label>
+                    <label>Tenant ID<input @bind="_tenant" placeholder="Tenant GUID" /></label>
+                    <label>Correlation ID<input @bind="_correlation" placeholder="Correlation GUID" /></label>
+                </div>
+                @if (_discoveryError is not null) { <p class="log-error" role="alert">@_discoveryError <button type="button" @onclick="RetryDiscoveryAsync">Retry</button></p> }
+                <div class="log-section-heading"><div><h2>Structured fields</h2><p class="muted">Exact matches combined with AND. Select a service to discover fields.</p></div>
+                    <button type="button" class="link-button" disabled="@(_fields.Length == 0 || _filters.Count >= 10)" @onclick="AddFilter">+ Add filter</button>
+                </div>
+                @foreach (var filter in _filters)
+                {
+                    <div class="log-field-row" @key="filter">
+                        <label>Field<select @bind="filter.Field" @bind:after="() => FieldChanged(filter)">
+                            @foreach (var field in _fields) { <option value="@field.Name">@field.Name</option> }
+                        </select></label>
+                        <label>Type<select @bind="filter.Type">
+                            @foreach (var type in TypesFor(filter.Field)) { <option value="@type">@type</option> }
+                        </select></label>
+                        <label>Value
+                            @if (filter.Type == "boolean")
+                            {
+                                <select @bind="filter.Value"><option value="">Select</option><option value="true">true</option><option value="false">false</option></select>
+                            }
+                            else { <input @bind="filter.Value" placeholder="Exact value" /> }
+                        </label>
+                        <button type="button" aria-label="Remove filter" @onclick="() => _filters.Remove(filter)">✕</button>
+                    </div>
+                }
+                @if (_validation is not null) { <p class="log-error" role="alert">@_validation</p> }
+                <div class="log-actions"><button type="button" @onclick="ClearAsync">Clear filters</button><button class="button" type="submit">Search logs</button></div>
+            </fieldset>
+        </form>
+    </section>
+    <aside class="panel log-summary">
+        <h2>Search summary</h2>
+        @if (_aggregates is null)
+        {
+            <p class="muted">@(_summaryError ? "Summary unavailable." : "No summary yet.")</p>
+        }
+        else
+        {
+            <div class="log-stat-grid">
+                <div><small>Total events</small><strong>@_aggregates.BySeverity.Sum(x => x.Count)</strong></div>
+                @foreach (var severity in new[] { "Information", "Warning", "Error" })
+                {
+                    <div><small>@severity</small><strong>@_aggregates.BySeverity.Where(x => x.Value.Equals(severity, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Count)</strong></div>
+                }
+            </div>
+            <h3>Event volume</h3>
+            <div class="log-bars" role="img" aria-label="Event volume by UTC time bucket">
+                @foreach (var bucket in DisplayBuckets())
+                {
+                    <span style="height:@BarHeight(bucket)%" title="@bucket.BucketStartUtc.ToString("yyyy-MM-dd HH:mm") UTC · @bucket.Count events"></span>
+                }
+            </div>
+            <p class="muted">@_aggregates.TimeBucket buckets · UTC</p>
+            <h3>Events by service</h3>
+            @foreach (var item in _aggregates.ByService)
+            {
+                <div class="log-service-count"><span>@item.Value</span><strong>@item.Count</strong></div>
+            }
+        }
+    </aside>
+    <section class="panel log-results">
+        <div class="log-section-heading"><div><h2>Log events</h2><p class="muted">Newest first · UTC</p></div>
+            <button disabled="@(_busy || _query is null || _page?.Items.Count == 0)" @onclick="ExportAsync">Export NDJSON</button>
+        </div>
+        @if (_busy) { <p role="status">Loading log events…</p> }
+        else if (_error is not null) { <p class="log-error" role="alert">@_error <button @onclick="RetryAsync">Retry</button></p> }
+        else if (_page is null || _page.Items.Count == 0) { <p class="muted">No matching events. Adjust the filters and search again.</p> }
+        else
+        {
+            <div class="log-stream-header"><span>Timestamp ↓</span><span>Severity</span><span>Service</span><span>Message</span></div>
+            @foreach (var item in _page.Items)
+            {
+                <details class="log-event" @key="item.EventId">
+                    <summary class="log-stream-row"><span>@item.TimestampUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss")</span><span class="log-severity">@item.Severity</span><span>@item.ServiceName</span><span>@item.Message</span></summary>
+                    <div class="log-event-details">
+                        <p>Event ID · @item.EventId</p><p>Tenant ID · @(item.TenantId?.ToString() ?? "—")</p>
+                        <p>Correlation ID · @(item.CorrelationId?.ToString() ?? "—")</p>
+                        @if (item.CorrelationId.HasValue) { <button @onclick="() => SearchCorrelationAsync(item.CorrelationId.Value)">Search this correlation</button> }
+                        <h3>Structured properties</h3><pre>@PrettyJson(item.PropertiesJson)</pre>
+                        @if (!String.IsNullOrWhiteSpace(item.Exception)) { <h3>Exception</h3><pre>@item.Exception</pre> }
+                        <h3>Raw event</h3><pre>@PrettyJson(System.Text.Json.JsonSerializer.Serialize(item))</pre>
+                    </div>
+                </details>
+            }
+        }
+        <div class="log-paging">
+            <label>Rows per page<select value="@_take" @onchange="PageSizeChangedAsync" disabled="@_busy"><option>10</option><option>20</option><option>50</option></select></label>
+            <button disabled="@(_busy || _cursors.Count <= 1)" @onclick="PreviousAsync">← Previous</button>
+            <span>Page @_cursors.Count</span>
+            <button disabled="@(_busy || String.IsNullOrEmpty(_page?.NextCursor))" @onclick="NextAsync">Next →</button>
+        </div>
+        @if (_exportMessage is not null) { <p role="status" class="muted">@_exportMessage</p> }
+        <p class="muted">Export limited to 1,000 rows.</p>
+    </section>
+</div>

@@ -1,0 +1,47 @@
+.log-layout{display:grid;grid-template-columns:minmax(0,1fr) clamp(185px,18vw,240px);gap:14px;align-items:start}
+.log-layout>.panel{min-width:0;margin:0;border:1px solid #dce5e9}
+.log-filters{grid-column:1;grid-row:1;container-type:inline-size}
+.log-summary{grid-column:2;grid-row:1 / span 2;padding:14px}
+.log-results{grid-column:1;grid-row:2;container-type:inline-size}
+.log-tag{border:1px solid #cbd8df;background:white;border-radius:20px;padding:7px 11px;color:#52657b;font-size:12px;white-space:nowrap}
+.log-filters fieldset{border:0;margin:0;padding:0;min-width:0}
+.log-range,.log-filter-row,.log-field-row{display:grid;gap:9px;align-items:end;max-width:760px}
+.log-range{grid-template-columns:minmax(95px,.8fr) repeat(2,minmax(145px,1.2fr))}
+.log-filter-row{grid-template-columns:minmax(125px,1.2fr) minmax(90px,.85fr) minmax(95px,1fr);margin-top:12px}
+.log-filters input,.log-filters select,.log-paging select{min-width:0;padding:6px 8px;font-size:13px;min-height:34px}
+.log-filters label,.log-paging label{gap:4px;font-size:12px}
+.log-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.log-filters .log-section-heading{border-top:1px solid #e1e8eb;margin-top:15px;padding-top:15px}
+.log-section-heading h2,.log-summary h2,.log-filters h2{margin:0}
+.log-section-heading p{margin:4px 0}
+.log-field-row{grid-template-columns:1fr .7fr 1fr auto;margin-top:10px}
+.log-actions,.log-paging{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:15px}
+.log-layout button:not(.button){border:1px solid #cbd8df;background:white;border-radius:7px;color:#263d4d;padding:8px 11px;font:inherit;font-weight:650;cursor:pointer}
+.log-layout button.link-button{border:0;color:#2563d8;padding:4px;background:transparent}
+.log-layout button:disabled{opacity:.5;cursor:default}
+.log-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.log-stat-grid>div{border:1px solid #dce5e9;border-top:3px solid #8fa6b5;border-radius:8px;padding:8px}
+.log-stat-grid>div:nth-child(2){border-top-color:#4385e8}.log-stat-grid>div:nth-child(3){border-top-color:#dfaa35}.log-stat-grid>div:nth-child(4){border-top-color:#df5964}
+.log-stat-grid small,.log-stat-grid strong{display:block}.log-stat-grid strong{font-size:21px}
+.log-summary h3,.log-event-details h3{font-size:14px;margin:14px 0 8px}
+.log-bars{height:48px;display:flex;align-items:end;gap:2px;border-bottom:1px solid #dce5e9}
+.log-bars span{flex:1;min-width:2px;background:#8eb4ec;border-radius:2px 2px 0 0}
+.log-service-count{display:flex;justify-content:space-between;gap:7px;font-size:12px;margin:7px 0;color:#52657b}
+.log-results .log-section-heading{margin-bottom:12px}
+.log-stream-header,.log-stream-row{display:grid;grid-template-columns:145px 75px 135px minmax(0,1fr);gap:9px;align-items:start}
+.log-stream-header{background:#f2f6f8;color:#52657b;font-size:10px;text-transform:uppercase;letter-spacing:.07em;font-weight:800;padding:10px 8px}
+.log-event{border-bottom:1px solid #e1e8eb}
+.log-stream-row{padding:12px 8px;cursor:pointer;font-size:13px;overflow-wrap:anywhere;list-style:none}
+.log-stream-row::-webkit-details-marker{display:none}
+.log-stream-row:hover{background:#f1f6fe}
+.log-stream-row>span:first-child{font-family:Consolas,monospace;font-size:12px}
+.log-severity{font-weight:700;color:#245ab0}
+.log-event-details{background:#f5f8fa;padding:12px;overflow-wrap:anywhere}
+.log-event-details p{margin:5px 0;font-size:12px}
+.log-event-details pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#17212b;color:#dbe8f0;border-radius:8px;padding:12px;font-size:12px}
+.log-error{color:#a32936;background:#fff0f0;padding:10px;border-radius:8px}
+.log-paging{justify-content:flex-start}
+@container (max-width:475px){.log-range,.log-filter-row{grid-template-columns:1fr 1fr}.log-range label:first-child,.log-filter-row label:first-child{grid-column:1/-1}}
+@container (max-width:560px){.log-stream-header,.log-stream-row{grid-template-columns:110px 65px minmax(0,1fr);gap:6px}.log-stream-header span:nth-child(3),.log-stream-row span:nth-child(3){display:none}}
+@media(max-width:900px){.log-layout{grid-template-columns:minmax(0,1fr) 185px}}
+@media(max-width:650px){.log-layout{grid-template-columns:1fr}.log-filters,.log-summary,.log-results{grid-column:1;grid-row:auto}.log-stat-grid{grid-template-columns:repeat(4,1fr)}}
