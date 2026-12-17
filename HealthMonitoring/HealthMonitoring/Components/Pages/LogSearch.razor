@@ -74,7 +74,7 @@
                 <div><small>Total events</small><strong>@_aggregates.BySeverity.Sum(x => x.Count)</strong></div>
                 @foreach (var severity in new[] { "Information", "Warning", "Error" })
                 {
-                    <div><small>@severity</small><strong>@_aggregates.BySeverity.Where(x => x.Value.Equals(severity, StringComparison.OrdinalIgnoreCase)).Sum(x => x.Count)</strong></div>
+                    <div><small>@severity</small><strong>@LogSeverity.Count(_aggregates.BySeverity, severity)</strong></div>
                 }
             </div>
             <h3>Event volume</h3>

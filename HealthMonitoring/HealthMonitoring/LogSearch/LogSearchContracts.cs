@@ -18,6 +18,21 @@ public sealed record LogQuery(DateTimeOffset FromUtc, DateTimeOffset ToUtc, Stri
     Guid? TenantId, Guid? CorrelationId, IReadOnlyList<LogFilter> Filters);
 public sealed record LogExport(Byte[] Data, Boolean Truncated);
 
+public static class LogSeverity
+{
+    public static String Normalize(String severity) => severity.Trim().ToUpperInvariant() switch
+    {
+        "INFO" or "INFORMATION" => "Information",
+        "WARN" or "WARNING" => "Warning",
+        "ERROR" => "Error",
+        _ => severity.Trim()
+    };
+
+    public static Int64 Count(IEnumerable<LogCount> counts, String severity) =>
+        counts.Where(item => String.Equals(Normalize(item.Value), Normalize(severity), StringComparison.OrdinalIgnoreCase))
+              .Sum(item => item.Count);
+}
+
 public static class LogSearchAccess
 {
     public static String Policy => nameof(LogSearchAccess);

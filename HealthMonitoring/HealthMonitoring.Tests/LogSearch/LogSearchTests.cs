@@ -9,6 +9,24 @@ namespace HealthMonitoring.Tests.LogSearch;
 
 public sealed class LogSearchTests
 {
+    [Theory]
+    [InlineData("INFO", "Information")]
+    [InlineData("Information", "Information")]
+    [InlineData("WARN", "Warning")]
+    [InlineData("warning", "Warning")]
+    [InlineData("ERROR", "Error")]
+    public void Severity_summary_accepts_nlog_and_standard_names(String value, String expected)
+    {
+        Assert.Equal(7L, LogSeverity.Count([new(value, 7), new("Debug", 3)], expected));
+    }
+
+    [Fact]
+    public void Severity_summary_combines_aliases()
+    {
+        Assert.Equal(9L, LogSeverity.Count([new("INFO", 4), new("Information", 5)], "Information"));
+        Assert.Equal(6L, LogSeverity.Count([new("WARN", 2), new("Warning", 4)], "Warning"));
+    }
+
     [Fact]
     public void Access_requires_authenticated_user_and_configured_role()
     {
