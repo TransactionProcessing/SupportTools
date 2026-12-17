@@ -44,7 +44,6 @@ public sealed partial class HistoryArchiveStore(
             if (Convert.ToInt64(Scalar(archive, null, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) == 0)
                 Execute(archive, null, "PRAGMA auto_vacuum = INCREMENTAL");
             var counts = new long[3];
-            var deleted = new long[3];
             long bytes = 0;
 
             // Each batch holds the live write lock until the verified archive commit and live deletion.
@@ -93,24 +92,7 @@ public sealed partial class HistoryArchiveStore(
                 }
             }
 
-            var cutoff = now.AddDays(-options.RetainDays).UtcTicks;
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                using var tx = archive.BeginTransaction();
-                var fileIds = ReadIds(archive, tx, "SELECT Id FROM FileSendRecords WHERE utc_ticks(ProcessedUtc) <= $cutoff ORDER BY Id LIMIT $limit",
-                    ("$cutoff", cutoff), ("$limit", options.BatchSize));
-                foreach (var id in fileIds)
-                {
-                    deleted[1] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
-                    deleted[0] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecords WHERE Id = $id", ("$id", id));
-                }
-                var runs = ExecuteCount(archive, tx, "DELETE FROM MerchantRunRecords WHERE Id IN (SELECT Id FROM MerchantRunRecords WHERE utc_ticks(CompletedUtc) <= $cutoff ORDER BY Id LIMIT $limit)",
-                    ("$cutoff", cutoff), ("$limit", options.BatchSize));
-                deleted[2] += runs;
-                tx.Commit();
-                if (fileIds.Count == 0 && runs == 0) break;
-            }
+            var deleted = ExpireArchive(archive, now, cancellationToken);
             ReclaimIncrementally(source);
             ReclaimIncrementally(archive);
             return new(counts[0], counts[1], counts[2], deleted[0], deleted[1], deleted[2], bytes);
@@ -119,6 +101,29 @@ public sealed partial class HistoryArchiveStore(
     }
 
     public string ArchivePath => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, options.ArchiveDirectory, "history.sqlite"));
+
+    private long[] ExpireArchive(SqliteConnection archive, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var deleted = new long[3];
+        var cutoff = now.AddDays(-options.RetainDays).UtcTicks;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var tx = archive.BeginTransaction();
+            var fileIds = ReadIds(archive, tx, "SELECT Id FROM FileSendRecords WHERE utc_ticks(ProcessedUtc) <= $cutoff ORDER BY Id LIMIT $limit",
+                ("$cutoff", cutoff), ("$limit", options.BatchSize));
+            foreach (var id in fileIds)
+            {
+                deleted[1] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
+                deleted[0] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecords WHERE Id = $id", ("$id", id));
+            }
+            var runs = ExecuteCount(archive, tx, "DELETE FROM MerchantRunRecords WHERE Id IN (SELECT Id FROM MerchantRunRecords WHERE utc_ticks(CompletedUtc) <= $cutoff ORDER BY Id LIMIT $limit)",
+                ("$cutoff", cutoff), ("$limit", options.BatchSize));
+            deleted[2] += runs;
+            tx.Commit();
+            if (fileIds.Count == 0 && runs == 0) return deleted;
+        }
+    }
 
     internal SqliteConnection OpenArchive() => new(new SqliteConnectionStringBuilder
     {
@@ -194,11 +199,9 @@ public sealed partial class HistoryArchiveStore(
             Execute(connection, null, "PRAGMA incremental_vacuum(128)");
     }
 
-    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? tx, string statement, params (string, object?)[] args)
     {
-        var command = connection.CreateCommand();
-        command.Transaction = tx;
-        command.CommandText = sql;
+        var command = new SqliteCommand(statement, connection, tx);
         foreach (var (name, value) in args) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return command;
     }
