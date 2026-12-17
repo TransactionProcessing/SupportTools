@@ -882,6 +882,207 @@ function Test-KurrentDbWriteActivity {
     }
 }
 
+function Get-SmallstepSetting {
+    param([object] $Object, [string] $Name)
+    if ($null -eq $Object) { return $null }
+    if ($Object -is [System.Collections.IDictionary]) { return $Object[$Name] }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($property) { return $property.Value }
+    return $null
+}
+
+function Test-SmallstepConfigurationEnabled {
+    param([object] $Settings)
+    return [bool] (Get-SmallstepSetting $Settings 'Enabled')
+}
+
+function Get-SmallstepHttpsUri {
+    param([string] $Value)
+    $uri = $null
+    if (-not [uri]::TryCreate($Value, [UriKind]::Absolute, [ref] $uri) -or $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
+        throw 'An HTTPS URL without credentials, query or fragment is required.'
+    }
+    return $uri
+}
+
+function Test-SmallstepCaHealth {
+    param([Parameter(Mandatory)] [object] $Context)
+    $name = 'Smallstep CA Health'
+    if (Get-SmallstepSetting $Context 'ConfigurationError') { return Get-CheckResult -Name $name -Status Failed -Summary 'Configuration could not be loaded.' }
+    $settings = Get-SmallstepSetting $Context.Configuration 'SmallstepCaHealth'
+    if (-not (Test-SmallstepConfigurationEnabled $settings)) { return Get-CheckResult -Name $name -Status Passed -Summary 'Check is disabled by configuration.' }
+    try {
+        $uri = Get-SmallstepHttpsUri $settings.Url
+        if ([int] $settings.TimeoutSeconds -le 0) { throw 'Timeout must be positive.' }
+        $provider = { param($url, $timeout) Invoke-RestMethod -Uri $url -Method Get -TimeoutSec $timeout -MaximumRedirection 0 -ErrorAction Stop }
+        if ($Context.PSObject.Properties['SmallstepHealthProvider']) { $provider = $Context.SmallstepHealthProvider }
+        $response = & $provider $uri.AbsoluteUri ([int] $settings.TimeoutSeconds)
+        if ([string] $response.status -ine 'ok') { return Get-CheckResult -Name $name -Status Failed -Summary 'CA returned an unhealthy or unexpected health response. Review CA logs.' -Details @{ Url = $uri.AbsoluteUri } }
+        return Get-CheckResult -Name $name -Status Passed -Summary 'CA HTTPS health is OK.' -Details @{ Url = $uri.AbsoluteUri }
+    }
+    catch {
+        $failure = 'CA HTTPS health check failed. Check endpoint and connectivity.'
+        $exception = $_.Exception
+        while ($exception) {
+            if ($exception -is [System.Security.Authentication.AuthenticationException] -or
+                [string] (Get-SmallstepSetting $exception 'HttpRequestError') -eq 'SecureConnectionError') {
+                $failure = 'CA TLS validation failed. Check the endpoint name, certificate and trusted root.'
+                break
+            }
+            $exception = $exception.InnerException
+        }
+        return Get-CheckResult -Name $name -Status Failed -Summary $failure -ErrorMessage $_.Exception.GetType().Name
+    }
+}
+
+function Test-SmallstepCaService {
+    param([Parameter(Mandatory)] [object] $Context)
+    $name = 'Smallstep CA Service'
+    if (Get-SmallstepSetting $Context 'ConfigurationError') { return Get-CheckResult -Name $name -Status Failed -Summary 'Configuration could not be loaded.' }
+    $settings = Get-SmallstepSetting $Context.Configuration 'SmallstepCaService'
+    if (-not (Test-SmallstepConfigurationEnabled $settings)) { return Get-CheckResult -Name $name -Status Passed -Summary 'Check is disabled by configuration.' }
+    if ([string]::IsNullOrWhiteSpace((Get-SmallstepSetting $settings 'ServiceName'))) { return Get-CheckResult -Name $name -Status Failed -Summary 'ServiceName is required.' }
+    try {
+        $provider = { param($serviceName) Get-Service -Name $serviceName -ErrorAction Stop }
+        if ($Context.PSObject.Properties['SmallstepServiceProvider']) { $provider = $Context.SmallstepServiceProvider }
+        $service = & $provider $settings.ServiceName
+        if (-not $service) { throw 'Service was not returned.' }
+        $details = @{ ServiceName = $settings.ServiceName; State = [string] $service.Status }
+        if ([string] $service.Status -ne 'Running') { return Get-CheckResult -Name $name -Status Failed -Summary 'CA service is not running. Review service status and CA logs.' -Details $details }
+        return Get-CheckResult -Name $name -Status Passed -Summary 'CA service is running.' -Details $details
+    }
+    catch {
+        return Get-CheckResult -Name $name -Status Warning -Summary 'Local CA service could not be inspected. Check host placement, service name and permissions.' -Details @{ ServiceName = $settings.ServiceName } -ErrorMessage $_.Exception.GetType().Name
+    }
+}
+
+function Get-SmallstepEndpointCertificate {
+    param([uri] $Uri, [int] $TimeoutSeconds)
+    $client = [System.Net.Sockets.TcpClient]::new()
+    $ssl = $null
+    $timeout = [System.Threading.CancellationTokenSource]::new([timespan]::FromSeconds($TimeoutSeconds))
+    try {
+        $client.ConnectAsync($Uri.DnsSafeHost, $Uri.Port, $timeout.Token).AsTask().GetAwaiter().GetResult()
+        $ssl = [System.Net.Security.SslStream]::new($client.GetStream(), $false)
+        $options = [System.Net.Security.SslClientAuthenticationOptions]::new()
+        $options.TargetHost = $Uri.DnsSafeHost
+        $ssl.AuthenticateAsClientAsync($options, $timeout.Token).GetAwaiter().GetResult()
+        return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate.GetRawCertData())
+    }
+    finally {
+        if ($ssl) { $ssl.Dispose() }
+        $client.Dispose()
+        $timeout.Dispose()
+    }
+}
+
+function Test-SmallstepCertificateExpiry {
+    param([Parameter(Mandatory)] [object] $Context)
+    $name = 'Smallstep Certificate Expiry'
+    if (Get-SmallstepSetting $Context 'ConfigurationError') { return Get-CheckResult -Name $name -Status Failed -Summary 'Configuration could not be loaded.' }
+    $settings = Get-SmallstepSetting $Context.Configuration 'SmallstepCertificateExpiry'
+    if (-not (Test-SmallstepConfigurationEnabled $settings)) { return Get-CheckResult -Name $name -Status Passed -Summary 'Check is disabled by configuration.' }
+    try {
+        $warning = [double] $settings.WarningHours
+        $critical = [double] $settings.CriticalHours
+        if ($critical -le 0 -or $warning -le $critical -or [int] $settings.TimeoutSeconds -le 0) { throw 'Require WarningHours > CriticalHours > 0 and a positive timeout.' }
+        $targets = @()
+        foreach ($path in @(Get-SmallstepSetting $settings 'CertificatePaths')) { if ($path) { $targets += @{ Kind = 'File'; Value = [string] $path } } }
+        foreach ($url in @(Get-SmallstepSetting $settings 'Endpoints')) { if ($url) { $targets += @{ Kind = 'Endpoint'; Value = [string] $url } } }
+        if ($targets.Count -eq 0) { throw 'At least one certificate path or endpoint is required.' }
+        $now = [datetime]::UtcNow
+        $details = foreach ($target in $targets) {
+            $certificate = $null
+            $identity = if ($target.Kind -eq 'File') { $target.Value } else { 'Configured HTTPS endpoint' }
+            try {
+                if ($target.Kind -eq 'File') {
+                    $path = $target.Value
+                    if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path (Split-Path -Parent $Context.ConfigPath) $path }
+                    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::CreateFromPem([IO.File]::ReadAllText($path))
+                }
+                else {
+                    $uri = Get-SmallstepHttpsUri $target.Value
+                    $identity = $uri.AbsoluteUri
+                    $provider = { param($endpoint, $timeout) Get-SmallstepEndpointCertificate $endpoint $timeout }
+                    if ($Context.PSObject.Properties['SmallstepCertificateProvider']) { $provider = $Context.SmallstepCertificateProvider }
+                    $certificate = & $provider $uri ([int] $settings.TimeoutSeconds)
+                }
+                $expiry = $certificate.NotAfter.ToUniversalTime()
+                $hours = ($expiry - $now).TotalHours
+                $status = if ($hours -le $critical) { 'Failed' } elseif ($hours -le $warning) { 'Warning' } else { 'Passed' }
+                [pscustomobject]@{ Target = $identity; Subject = $certificate.Subject; ExpiresAtUtc = $expiry.ToString('o'); RemainingHours = [math]::Round($hours, 2); Status = $status }
+            }
+            catch {
+                [pscustomobject]@{ Target = $identity; Status = 'Failed'; Reason = 'Certificate could not be read or TLS validation failed.'; ErrorType = $_.Exception.GetType().Name }
+            }
+            finally { if ($certificate) { $certificate.Dispose() } }
+        }
+        $status = Get-OverallStatus -Results @($details)
+        return Get-CheckResult -Name $name -Status $status -Summary "Certificate expiry inspection: $status. Review affected certificates and renewal/reload status." -Details @($details)
+    }
+    catch { return Get-CheckResult -Name $name -Status Failed -Summary 'Invalid certificate expiry configuration.' -ErrorMessage $_.Exception.Message }
+}
+
+function Test-SmallstepCertificateRenewal {
+    param([Parameter(Mandatory)] [object] $Context)
+    $name = 'Smallstep Certificate Renewal'
+    if (Get-SmallstepSetting $Context 'ConfigurationError') { return Get-CheckResult -Name $name -Status Failed -Summary 'Configuration could not be loaded.' }
+    $settings = Get-SmallstepSetting $Context.Configuration 'SmallstepCertificateRenewal'
+    if (-not (Test-SmallstepConfigurationEnabled $settings)) { return Get-CheckResult -Name $name -Status Passed -Summary 'Check is disabled by configuration.' }
+    $targets = @(Get-SmallstepSetting $settings 'Targets' | Where-Object { $null -ne $_ })
+    if ($targets.Count -eq 0) { return Get-CheckResult -Name $name -Status Failed -Summary 'At least one renewal target is required.' }
+    $details = foreach ($target in $targets) {
+        $status = 'Passed'
+        $reasons = [System.Collections.Generic.List[string]]::new()
+        $taskName = [string] (Get-SmallstepSetting $target 'TaskName')
+        $logPath = [string] (Get-SmallstepSetting $target 'LogPath')
+        if ([string]::IsNullOrWhiteSpace($taskName) -or [string]::IsNullOrWhiteSpace($logPath)) {
+            $status = 'Failed'; $reasons.Add('TaskName and LogPath are required.')
+        }
+        else {
+            try {
+                $provider = {
+                    param($entry)
+                    $taskPath = Get-SmallstepSetting $entry 'TaskPath'
+                    if (-not $taskPath) { $taskPath = '\' }
+                    $task = Get-ScheduledTask -TaskName $entry.TaskName -TaskPath $taskPath -ErrorAction Stop
+                    $info = Get-ScheduledTaskInfo -TaskName $entry.TaskName -TaskPath $taskPath -ErrorAction Stop
+                    [pscustomobject]@{ State = [string] $task.State; LastRunTime = $info.LastRunTime; LastTaskResult = $info.LastTaskResult }
+                }
+                if ($Context.PSObject.Properties['SmallstepTaskProvider']) { $provider = $Context.SmallstepTaskProvider }
+                $info = & $provider $target
+                if (-not $info -or -not $info.LastRunTime -or $info.LastRunTime -le [datetime]::MinValue.AddDays(1)) { throw 'No task run recorded.' }
+                if ($info.State -eq 'Disabled') { $status = 'Failed'; $reasons.Add('Renewal task is disabled.') }
+                $maxAge = Get-SmallstepSetting $target 'MaxLastRunAgeMinutes'
+                if ($null -ne $maxAge) {
+                    if ([double] $maxAge -le 0) { throw 'Invalid maximum task age.' }
+                    if ($info.LastRunTime -lt [datetime]::Now.AddMinutes(-[double] $maxAge)) {
+                        $status = 'Failed'; $reasons.Add('Renewal task last run is too old.')
+                    }
+                }
+                if ([int64] $info.LastTaskResult -ne 0) { $status = 'Failed'; $reasons.Add("Task result $($info.LastTaskResult).") }
+            }
+            catch { $status = 'Failed'; $reasons.Add('Task status unavailable or no run recorded.') }
+            try {
+                $path = $logPath
+                if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path (Split-Path -Parent $Context.ConfigPath) $path }
+                $lines = @(Get-Content -LiteralPath $path -Tail 200 -ErrorAction Stop)
+                $outcome = $null
+                foreach ($line in $lines) {
+                    if ($line -match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z Renewal failed:') { $outcome = 'Failed' }
+                    elseif ($line -match '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z Certificate and .* were renewed successfully\.') { $outcome = 'Passed' }
+                }
+                if ($outcome -eq 'Failed') { $status = 'Failed'; $reasons.Add('Latest renewal outcome failed. Review the protected renewal log.') }
+                elseif ($null -eq $outcome -and $status -eq 'Passed') { $status = 'Warning'; $reasons.Add('No recognized renewal outcome in the last 200 log lines.') }
+            }
+            catch { if ($status -eq 'Passed') { $status = 'Warning' }; $reasons.Add('Renewal log could not be read.') }
+        }
+        [pscustomobject]@{ TaskName = $taskName; Status = $status; Reasons = @($reasons) }
+    }
+    $status = Get-OverallStatus -Results @($details)
+    return Get-CheckResult -Name $name -Status $status -Summary "Renewal monitoring: $status. Review task history and protected renewal logs for affected targets." -Details @($details)
+}
+
 function Get-SupportCheckDefinitions {
     @(
         [pscustomobject]@{ Name = 'PowerShell Runtime'; Action = ${function:Test-PowerShellRuntime} }
@@ -891,6 +1092,10 @@ function Get-SupportCheckDefinitions {
         [pscustomobject]@{ Name = 'Subscription Service'; Action = ${function:Test-SubscriptionService} }
         [pscustomobject]@{ Name = 'KurrentDB Projections'; Action = ${function:Test-KurrentDbProjections} }
         [pscustomobject]@{ Name = 'Scheduled Tasks'; Action = ${function:Test-ScheduledTasks} }
+        [pscustomobject]@{ Name = 'Smallstep CA Health'; Action = ${function:Test-SmallstepCaHealth} }
+        [pscustomobject]@{ Name = 'Smallstep CA Service'; Action = ${function:Test-SmallstepCaService} }
+        [pscustomobject]@{ Name = 'Smallstep Certificate Expiry'; Action = ${function:Test-SmallstepCertificateExpiry} }
+        [pscustomobject]@{ Name = 'Smallstep Certificate Renewal'; Action = ${function:Test-SmallstepCertificateRenewal} }
         [pscustomobject]@{ Name = 'KurrentDB Write Activity'; Action = ${function:Test-KurrentDbWriteActivity} }
         [pscustomobject]@{ Name = 'Template Configuration'; Action = ${function:Test-TemplateConfiguration} }
     )
