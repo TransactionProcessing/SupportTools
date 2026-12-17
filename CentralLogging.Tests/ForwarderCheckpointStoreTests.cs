@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CentralLogging.Forwarder;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 
 namespace CentralLogging.Tests;
@@ -10,16 +11,33 @@ public sealed class ForwarderCheckpointStoreTests
     private const String CheckpointFileName = "checkpoint.json";
 
     [Fact]
+    public async Task Failed_persistence_does_not_advance_the_in_memory_checkpoint()
+    {
+        using TemporaryDirectory directory = new();
+        String checkpointPath = Path.Combine(directory.Path, CheckpointFileName);
+        Directory.CreateDirectory(checkpointPath);
+        ForwarderCheckpointStore store = new();
+        Exception? failure = await Record.ExceptionAsync(() => store.SaveOffsetAsync("source", FileIdentity, 143, checkpointPath, CancellationToken.None));
+        (failure is IOException or UnauthorizedAccessException).ShouldBeTrue();
+        (await store.GetOffsetAsync("source", FileIdentity, checkpointPath, CancellationToken.None)).ShouldBe(0);
+        Directory.Delete(checkpointPath);
+        await store.SaveOffsetAsync("source", FileIdentity, 143, checkpointPath, CancellationToken.None);
+        (await store.GetOffsetAsync("source", FileIdentity, checkpointPath, CancellationToken.None)).ShouldBe(143);
+    }
+
+    [Fact]
     public async Task Offset_follows_file_identity_when_rotation_renames_the_file()
     {
         using TemporaryDirectory directory = new();
         String checkpointPath = Path.Combine(directory.Path, CheckpointFileName);
-        ForwarderCheckpointStore store = new();
+        CheckpointLogger logger = new();
+        ForwarderCheckpointStore store = new(logger);
 
         await store.SaveOffsetAsync("C:/logs/current.json", FileIdentity, 143, checkpointPath, CancellationToken.None);
         Int64 offset = await store.GetOffsetAsync("C:/logs/current.json.1", FileIdentity, checkpointPath, CancellationToken.None);
 
         offset.ShouldBe(143);
+        logger.Messages.ShouldContain(message => message.Contains("Reusing rotated checkpoint", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -57,5 +75,14 @@ public sealed class ForwarderCheckpointStoreTests
         public TemporaryDirectory() => Directory.CreateDirectory(this.Path);
 
         public void Dispose() => Directory.Delete(this.Path, recursive: true);
+    }
+
+    private sealed class CheckpointLogger : ILogger<ForwarderCheckpointStore>
+    {
+        public List<String> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public Boolean IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                                Func<TState, Exception?, String> formatter) => this.Messages.Add(formatter(state, exception));
     }
 }
