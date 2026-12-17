@@ -1,0 +1,117 @@
+@page "/ops/history-archive"
+@inject HistoryArchiveStore Archive
+@inject ILogger<OpsHistoryArchive> Logger
+@using Microsoft.AspNetCore.WebUtilities
+
+<PageTitle>Merchant File Processor - History archive</PageTitle>
+<div class="page-shell">
+    <section class="hero-card">
+        <div class="hero-copy">
+            <div class="eyebrow">Operations</div>
+            <h1>History archive</h1>
+            <p>Read-only access to archived processing history.</p>
+        </div>
+    </section>
+    <section class="panel">
+        <form method="get" action="/ops/history-archive">
+            <label>Merchant ID <input name="merchant" value="@Merchant" /></label>
+            <label>File name <input name="file" value="@FileName" /></label>
+            <label>From (UTC) <input type="date" name="from" value="@From" /></label>
+            <label>Through (UTC) <input type="date" name="through" value="@Through" /></label>
+            <button type="submit">Search</button>
+        </form>
+        @if (error is not null)
+        {
+            <p role="alert">@error</p>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Type</th><th>Merchant</th><th>File</th><th>UTC</th><th>Status</th><th>Error</th></tr></thead>
+                    <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td>@row.Kind</td><td>@row.MerchantId</td>
+                            <td>
+                                @if (row.Kind == "File")
+                                {
+                                    <a href="@Link(CurrentPage, row.Id)">@row.FileName</a>
+                                }
+                            </td>
+                            <td>@row.Timestamp.ToString("u")</td><td>@row.Status</td><td>@row.Error</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (CurrentPage > 0) { <a href="@Link(CurrentPage - 1)">Previous</a> }
+            @if (rows.Count == 100) { <a href="@Link(CurrentPage + 1)">Next</a> }
+        }
+    </section>
+    @if (FileId.HasValue && error is null)
+    {
+        <section class="panel">
+            <h2>File @FileId line statuses</h2>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead><tr><th>Line</th><th>Status</th><th>Transaction</th><th>Reason</th><th>Data</th></tr></thead>
+                    <tbody>
+                    @foreach (var line in lines)
+                    {
+                        <tr><td>@line.LineNumber</td><td>@line.Status</td><td>@line.TransactionId</td><td>@line.Reason</td><td>@line.Data</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (LinePage > 0) { <a href="@Link(CurrentPage, FileId, LinePage - 1)">Previous lines</a> }
+            @if (lines.Count == 1000) { <a href="@Link(CurrentPage, FileId, LinePage + 1)">Next lines</a> }
+        </section>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "merchant")] public string? Merchant { get; set; }
+    [SupplyParameterFromQuery(Name = "file")] public string? FileName { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+    [SupplyParameterFromQuery(Name = "through")] public string? Through { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? Page { get; set; }
+    [SupplyParameterFromQuery(Name = "fileId")] public long? FileId { get; set; }
+    [SupplyParameterFromQuery(Name = "linePage")] public int? RequestedLinePage { get; set; }
+    private int CurrentPage => Math.Clamp(Page ?? 0, 0, 100000);
+    private int LinePage => Math.Clamp(RequestedLinePage ?? 0, 0, 100000);
+    private IReadOnlyList<ArchivedHistoryRow> rows = [];
+    private IReadOnlyList<ArchivedLine> lines = [];
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        error = null;
+        if ((!string.IsNullOrEmpty(From) && !DateOnly.TryParse(From, out _)) ||
+            (!string.IsNullOrEmpty(Through) && !DateOnly.TryParse(Through, out _)))
+        {
+            error = "Enter valid dates.";
+            return;
+        }
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            rows = await Archive.SearchAsync(Merchant, FileName, ParseDate(From), ParseDate(Through), CurrentPage, now, CancellationToken.None);
+            lines = FileId.HasValue ? await Archive.GetLinesAsync(FileId.Value, LinePage, now, CancellationToken.None) : [];
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unable to read history archive");
+            error = "The archive is unavailable. Check the service logs.";
+        }
+    }
+
+    private static DateOnly? ParseDate(string? value) => DateOnly.TryParse(value, out var date) ? date : null;
+    private string Link(int page, long? fileId = null, int linePage = 0) =>
+        QueryHelpers.AddQueryString("/ops/history-archive", new Dictionary<string, string?>
+        {
+            ["merchant"] = Merchant, ["file"] = FileName, ["from"] = From, ["through"] = Through,
+            ["page"] = page.ToString(), ["fileId"] = fileId?.ToString(), ["linePage"] = linePage.ToString()
+        });
+}

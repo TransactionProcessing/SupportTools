@@ -4,6 +4,7 @@ using HealthChecks.UI.Client;
 using HealthMonitoring.Client;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using NLog;
 using NLog.Extensions.Logging;
 using SecurityService.Client;
@@ -20,6 +21,8 @@ using TransactionProcessor.Client;
 using TransactionProcessing.CertificateDefaults;
 using SharedLogger = TransactionProcessing.Shared.Logger.Logger;
 
+var convertVacuum = args.Contains("--enable-incremental-vacuum");
+args = args.Where(arg => arg != "--enable-incremental-vacuum").ToArray();
 var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
                       ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
                       ?? Environments.Production;
@@ -117,6 +120,29 @@ try
 
     var connectionString = BuildConnectionString(configuredConnectionString, contentRoot);
 
+    if (convertVacuum)
+    {
+        using var maintenance = new SqliteConnection(connectionString);
+        maintenance.Open();
+        using var command = maintenance.CreateCommand();
+        command.CommandText = "PRAGMA auto_vacuum";
+        if (Convert.ToInt32(command.ExecuteScalar()) != 2)
+        {
+            command.CommandText = "PRAGMA auto_vacuum = INCREMENTAL";
+            command.ExecuteNonQuery();
+            command.CommandText = "VACUUM";
+            command.ExecuteNonQuery();
+        }
+        Console.WriteLine("Incremental auto-vacuum enabled.");
+        return;
+    }
+
+    var historyOptions = builder.Configuration.GetSection("HistoryRetention").Get<HistoryRetentionOptions>() ?? new();
+    historyOptions.Validate();
+    builder.Services.AddSingleton(historyOptions);
+    builder.Services.AddSingleton<HistoryArchiveStore>();
+    builder.Services.AddHostedService<HistoryRetentionWorker>();
+
     builder.Services.AddHttpClient();
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddRazorComponents();
@@ -165,6 +191,17 @@ try
 
         var dbContextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<MerchantFileProcessorDbContext>>();
         await using var dbContext = await dbContextFactory.CreateDbContextAsync();
+        await dbContext.Database.OpenConnectionAsync();
+        var connection = (SqliteConnection)dbContext.Database.GetDbConnection();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'";
+            if (Convert.ToInt64(await command.ExecuteScalarAsync()) == 0)
+            {
+                command.CommandText = "PRAGMA auto_vacuum = INCREMENTAL";
+                await command.ExecuteNonQueryAsync();
+            }
+        }
         await dbContext.Database.EnsureCreatedAsync();
         await EnsurePersistenceSchemaAsync(dbContext, CancellationToken.None);
 

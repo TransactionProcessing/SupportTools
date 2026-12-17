@@ -34,7 +34,7 @@ public sealed class MerchantProcessingService(
         {
             if (ex is not OperationCanceledException)
             {
-                await RecordMerchantRunResultAsync(runId, merchant, scheduledRunUtc, MerchantRunStatuses.Failed, ex.ToString(), cancellationToken);
+                await RecordMerchantRunResultAsync(runId, merchant, scheduledRunUtc, MerchantRunStatuses.Failed, HistoryErrorSummary.FromException(ex), cancellationToken);
             }
 
             logger.LogError("Merchant processing failed", ex);
@@ -63,14 +63,6 @@ public sealed class MerchantProcessingService(
 
         if (contractFailures.Count > 0)
         {
-            await RecordMerchantRunResultAsync(
-                runId,
-                merchant,
-                scheduledRunUtc,
-                MerchantRunStatuses.Failed,
-                string.Join(Environment.NewLine + Environment.NewLine, contractFailures.Select(ex => ex.ToString())),
-                cancellationToken);
-
             throw new AggregateException($"Scheduled run {scheduledRunUtc:O} failed for {contractFailures.Count} contract(s).", contractFailures);
         }
 
@@ -207,7 +199,7 @@ public sealed class MerchantProcessingService(
         {
             if (!fileUploaded)
             {
-                await fileStatusStore.RecordFailureAsync(runId, merchant, contract, scheduledRunUtc, generatedFile, ex.ToString(), cancellationToken);
+                await fileStatusStore.RecordFailureAsync(runId, merchant, contract, scheduledRunUtc, generatedFile, HistoryErrorSummary.FromException(ex) ?? "Processing failed", cancellationToken);
             }
 
             LocalLogger.For(merchant.MerchantId).LogError($"Contract processing failed for contract {contract.ContractId}", ex);
