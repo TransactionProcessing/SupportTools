@@ -13,7 +13,11 @@ public sealed partial class HistoryArchiveStore(
     IDbContextFactory<MerchantFileProcessorDbContext> contextFactory,
     HistoryRetentionOptions options)
 {
-    private static readonly string[] Tables = ["FileSendRecords", "FileSendRecordLineStatuses", "MerchantRunRecords"];
+    private sealed class BatchStatistics
+    {
+        public long[] Counts { get; } = new long[3];
+        public long Bytes { get; set; }
+    }
     private readonly SemaphoreSlim gate = new(1, 1);
 
     public async Task<ArchiveResult> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
@@ -60,19 +64,18 @@ public sealed partial class HistoryArchiveStore(
                         break;
                     }
 
-                    var batchCounts = new long[3];
-                    long batchBytes = 0;
+                    var batch = new BatchStatistics();
                     foreach (var id in ids)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         if (tableIndex == 0)
                             Execute(archive, archiveTx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
-                        CopyRow(source, liveTx, archive, archiveTx, Tables[tableIndex], "Id", id, batchCounts, ref batchBytes, tableIndex);
+                        CopyRow(source, liveTx, archive, archiveTx, tableIndex, id, batch);
                         if (tableIndex == 0)
                         {
                             foreach (var lineId in ReadIds(source, liveTx,
                                 "SELECT Id FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id)))
-                                CopyRow(source, liveTx, archive, archiveTx, Tables[1], "Id", lineId, batchCounts, ref batchBytes, 1);
+                                CopyRow(source, liveTx, archive, archiveTx, 1, lineId, batch);
                         }
                     }
                     archiveTx.Commit();
@@ -80,11 +83,13 @@ public sealed partial class HistoryArchiveStore(
                     {
                         if (tableIndex == 0)
                             Execute(source, liveTx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
-                        Execute(source, liveTx, $"DELETE FROM {Tables[tableIndex]} WHERE Id = $id", ("$id", id));
+                        Execute(source, liveTx, tableIndex == 0
+                            ? "DELETE FROM FileSendRecords WHERE Id = $id"
+                            : "DELETE FROM MerchantRunRecords WHERE Id = $id", ("$id", id));
                     }
                     liveTx.Commit();
-                    for (var i = 0; i < 3; i++) counts[i] += batchCounts[i];
-                    bytes += batchBytes;
+                    for (var i = 0; i < 3; i++) counts[i] += batch.Counts[i];
+                    bytes += batch.Bytes;
                 }
             }
 
@@ -97,10 +102,10 @@ public sealed partial class HistoryArchiveStore(
                     ("$cutoff", cutoff), ("$limit", options.BatchSize));
                 foreach (var id in fileIds)
                 {
-                    deleted[1] += Execute(archive, tx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
-                    deleted[0] += Execute(archive, tx, "DELETE FROM FileSendRecords WHERE Id = $id", ("$id", id));
+                    deleted[1] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
+                    deleted[0] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecords WHERE Id = $id", ("$id", id));
                 }
-                var runs = Execute(archive, tx, "DELETE FROM MerchantRunRecords WHERE Id IN (SELECT Id FROM MerchantRunRecords WHERE utc_ticks(CompletedUtc) <= $cutoff ORDER BY Id LIMIT $limit)",
+                var runs = ExecuteCount(archive, tx, "DELETE FROM MerchantRunRecords WHERE Id IN (SELECT Id FROM MerchantRunRecords WHERE utc_ticks(CompletedUtc) <= $cutoff ORDER BY Id LIMIT $limit)",
                     ("$cutoff", cutoff), ("$limit", options.BatchSize));
                 deleted[2] += runs;
                 tx.Commit();
@@ -131,14 +136,8 @@ public sealed partial class HistoryArchiveStore(
         Execute(archive, archiveTx, "INSERT OR IGNORE INTO HistoryArchiveIdentity VALUES (1, $identity)", ("$identity", identity));
         if (!Equals(identity, Scalar(archive, archiveTx, "SELECT Identity FROM HistoryArchiveIdentity WHERE Id = 1")))
             throw new InvalidOperationException("Archive belongs to a different live database.");
-        foreach (var table in Tables)
-        {
-            var sql = (string?)Scalar(source, liveTx, "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = $name", ("$name", table))
-                ?? throw new InvalidOperationException($"Missing history table {table}.");
-            Execute(archive, archiveTx, sql.Replace($"CREATE TABLE \"{table}\"", $"CREATE TABLE IF NOT EXISTS \"{table}\"", StringComparison.Ordinal)
-                .Replace($"CREATE TABLE {table} ", $"CREATE TABLE IF NOT EXISTS {table} ", StringComparison.Ordinal)
-                .Replace($"CREATE TABLE {table}(", $"CREATE TABLE IF NOT EXISTS {table}(", StringComparison.Ordinal));
-        }
+        foreach (var table in HistoryArchiveTables.All)
+            Execute(archive, archiveTx, table.CreateSql);
         Execute(archive, archiveTx, "CREATE INDEX IF NOT EXISTS IX_ArchiveLines_File ON FileSendRecordLineStatuses (FileSendRecordId, LineNumber)");
     }
 
@@ -164,11 +163,12 @@ public sealed partial class HistoryArchiveStore(
     }
 
     private static void CopyRow(SqliteConnection source, SqliteTransaction liveTx, SqliteConnection archive,
-        SqliteTransaction archiveTx, string table, string key, long id, long[] counts, ref long bytes, int index)
+        SqliteTransaction archiveTx, int index, long id, BatchStatistics batch)
     {
+        var table = HistoryArchiveTables.All[index];
         string[] columns;
         object[] values;
-        using (var command = Command(source, liveTx, $"SELECT * FROM {table} WHERE {key} = $id", ("$id", id)))
+        using (var command = Command(source, liveTx, table.SelectSql, ("$id", id)))
         using (var reader = command.ExecuteReader())
         {
             if (!reader.Read()) throw new InvalidOperationException("History row disappeared.");
@@ -176,17 +176,16 @@ public sealed partial class HistoryArchiveStore(
             values = new object[reader.FieldCount];
             reader.GetValues(values);
         }
-        var names = string.Join(",", columns.Select(c => $"\"{c}\""));
-        var args = values.Select((v, i) => (Name: $"$p{i}", Value: (object?)v)).ToArray();
-        Execute(archive, archiveTx, $"INSERT OR REPLACE INTO {table} ({names}) VALUES ({string.Join(",", args.Select(a => a.Item1))})", args);
-        using var verify = Command(archive, archiveTx, $"SELECT {names} FROM {table} WHERE {key} = $id", ("$id", id));
+        var args = values.Select((v, i) => (Name: "$" + columns[i], Value: (object?)v)).ToArray();
+        Execute(archive, archiveTx, table.InsertSql, args);
+        using var verify = Command(archive, archiveTx, table.SelectSql, ("$id", id));
         using var check = verify.ExecuteReader();
         if (!check.Read()) throw new InvalidOperationException("Archive verification failed.");
         var copied = new object[check.FieldCount];
         check.GetValues(copied);
         if (!values.SequenceEqual(copied)) throw new InvalidOperationException("Archive data differs from source.");
-        counts[index]++;
-        bytes += values.Sum(v => v is string s ? (long)System.Text.Encoding.UTF8.GetByteCount(s) : v is DBNull ? 0L : 8L);
+        batch.Counts[index]++;
+        batch.Bytes += values.Sum(v => v is string s ? (long)System.Text.Encoding.UTF8.GetByteCount(s) : v is DBNull ? 0L : 8L);
     }
 
     private static void ReclaimIncrementally(SqliteConnection connection)
@@ -204,7 +203,13 @@ public sealed partial class HistoryArchiveStore(
         return command;
     }
 
-    private static int Execute(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    private static void Execute(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    {
+        using var command = Command(c, tx, sql, args);
+        command.ExecuteNonQuery();
+    }
+
+    private static int ExecuteCount(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
     {
         using var command = Command(c, tx, sql, args);
         return command.ExecuteNonQuery();

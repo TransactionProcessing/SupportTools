@@ -9,6 +9,11 @@ namespace TransactionProcessing.MerchantFileProcessor.Tests;
 
 public sealed class HistoryArchiveTests : IDisposable
 {
+    private const string PendingMerchant = "pending";
+    private const string CompletedMerchant = "done";
+    private const string RetryMerchant = "retry";
+    private const string ContractId = "contract";
+
     private readonly string directory = Path.Combine(Path.GetTempPath(), "merchant-history-test-" + Guid.NewGuid());
     private readonly Factory factory;
     private readonly HistoryArchiveStore store;
@@ -31,12 +36,12 @@ public sealed class HistoryArchiveTests : IDisposable
         await using (var db = factory.CreateDbContext())
         {
             var scheduled = now.AddDays(-8);
-            db.MerchantRunRecords.AddRange(Run("done", scheduled), Run("pending", scheduled),
-                Run("today", now.Date), Run("retry", now.AddDays(-8), MerchantRunStatuses.Failed));
-            var completed = File("done", scheduled, now.AddDays(-7), true);
+            db.MerchantRunRecords.AddRange(Run(CompletedMerchant, scheduled), Run(PendingMerchant, scheduled),
+                Run("today", now.Date), Run(RetryMerchant, now.AddDays(-8), MerchantRunStatuses.Failed));
+            var completed = File(CompletedMerchant, scheduled, now.AddDays(-7), true);
             completed.LineStatuses.Add(new() { LineNumber = 1, ProcessingStatus = "Successful", LineData = "line", UpdatedUtc = now });
-            db.FileSendRecords.AddRange(completed, File("pending", scheduled, now.AddDays(-20), false),
-                File("retry", scheduled, now.AddDays(-8), true),
+            db.FileSendRecords.AddRange(completed, File(PendingMerchant, scheduled, now.AddDays(-20), false),
+                File(RetryMerchant, scheduled, now.AddDays(-8), true),
                 File("young", scheduled, now.AddDays(-7).AddTicks(1), false));
             db.MerchantProcessingConfigurationRecords.Add(new() { Id = 1, ConfigurationJson = "unchanged", UpdatedUtc = now });
             await db.SaveChangesAsync();
@@ -46,7 +51,7 @@ public sealed class HistoryArchiveTests : IDisposable
         Assert.Equal(1, result.Files);
         Assert.Equal(1, result.Lines);
         Assert.Equal(1, result.Runs);
-        var rows = await store.SearchAsync("done", null, null, null, 0, now, default);
+        var rows = await store.SearchAsync(CompletedMerchant, null, null, null, 0, now, default);
         Assert.Equal(2, rows.Count);
         var file = Assert.Single(rows, r => r.Kind == "File");
         Assert.Equal("line", Assert.Single(await store.GetLinesAsync(file.Id, 0, now, default)).Data);
@@ -57,15 +62,15 @@ public sealed class HistoryArchiveTests : IDisposable
             Assert.Equal("unchanged", (await db.MerchantProcessingConfigurationRecords.SingleAsync()).ConfigurationJson);
         }
         var status = new FileStatusStore(factory);
-        var merchant = new MerchantOptions { MerchantId = "retry" };
-        var contract = new ContractOptions { ContractId = "contract" };
+        var merchant = new MerchantOptions { MerchantId = RetryMerchant };
+        var contract = new ContractOptions { ContractId = ContractId };
         Assert.True(await status.HasSuccessfulUploadAsync(merchant, contract, scheduledRunUtc: now.AddDays(-8), default));
-        Assert.Contains(await status.GetPendingStatusPollTargetsAsync(default), f => f.MerchantId == "pending");
+        Assert.Contains(await status.GetPendingStatusPollTargetsAsync(default), f => f.MerchantId == PendingMerchant);
         var expired = await store.RunAsync(now.AddDays(7), default);
         Assert.Equal(1, expired.DeletedFiles);
         Assert.Equal(1, expired.DeletedLines);
-        Assert.Empty(await store.SearchAsync("done", null, null, null, 0, now.AddDays(7), default));
-        Assert.Contains(await status.GetPendingStatusPollTargetsAsync(default), f => f.MerchantId == "pending");
+        Assert.Empty(await store.SearchAsync(CompletedMerchant, null, null, null, 0, now.AddDays(7), default));
+        Assert.Contains(await status.GetPendingStatusPollTargetsAsync(default), f => f.MerchantId == PendingMerchant);
     }
 
     [Fact]
@@ -74,8 +79,8 @@ public sealed class HistoryArchiveTests : IDisposable
         await using (var db = factory.CreateDbContext())
         {
             var scheduled = now.AddDays(-8);
-            db.MerchantRunRecords.Add(Run("done", scheduled));
-            var file = File("done", scheduled, scheduled, true);
+            db.MerchantRunRecords.Add(Run(CompletedMerchant, scheduled));
+            var file = File(CompletedMerchant, scheduled, scheduled, true);
             file.LineStatuses.Add(new() { LineNumber = 1, ProcessingStatus = "Successful", UpdatedUtc = now });
             db.FileSendRecords.Add(file);
             await db.SaveChangesAsync();
@@ -90,7 +95,7 @@ public sealed class HistoryArchiveTests : IDisposable
         }
         await store.RunAsync(now, default);
         await store.RunAsync(now, default);
-        var rows = await store.SearchAsync("done", null, null, null, 0, now, default);
+        var rows = await store.SearchAsync(CompletedMerchant, null, null, null, 0, now, default);
         Assert.Equal(2, rows.Count);
         Assert.Single(await store.GetLinesAsync(Assert.Single(rows, r => r.Kind == "File").Id, 0, now, default));
     }
@@ -104,8 +109,8 @@ public sealed class HistoryArchiveTests : IDisposable
             await db.Database.ExecuteSqlRawAsync("PRAGMA auto_vacuum = INCREMENTAL");
             await db.Database.ExecuteSqlRawAsync("VACUUM");
             var scheduled = now.AddDays(-8);
-            db.MerchantRunRecords.Add(Run("done", scheduled));
-            var file = File("done", scheduled, scheduled, true);
+            db.MerchantRunRecords.Add(Run(CompletedMerchant, scheduled));
+            var file = File(CompletedMerchant, scheduled, scheduled, true);
             file.FileContent = new string('x', 100_000);
             db.FileSendRecords.Add(file);
             await db.SaveChangesAsync();
@@ -122,7 +127,7 @@ public sealed class HistoryArchiveTests : IDisposable
         Assert.Empty(await store.SearchAsync("other", null, null, null, 0, now, default));
         Assert.Empty(await store.SearchAsync(null, "missing", null, null, 0, now, default));
         Assert.Empty(await store.SearchAsync(null, null, DateOnly.FromDateTime(now.Date), null, 0, now, default));
-        Assert.Single(await store.SearchAsync("done", "done.txt", null, null, 0, now, default));
+        Assert.Single(await store.SearchAsync(CompletedMerchant, "done.txt", null, null, 0, now, default));
         await using var live = factory.CreateDbContext();
         await live.Database.OpenConnectionAsync();
         using var command = live.Database.GetDbConnection().CreateCommand();
@@ -140,8 +145,8 @@ public sealed class HistoryArchiveTests : IDisposable
         await using (var db = factory.CreateDbContext())
         {
             var scheduled = now.AddDays(-8);
-            db.MerchantRunRecords.Add(Run("done", scheduled));
-            db.FileSendRecords.Add(File("done", scheduled, scheduled, true));
+            db.MerchantRunRecords.Add(Run(CompletedMerchant, scheduled));
+            db.FileSendRecords.Add(File(CompletedMerchant, scheduled, scheduled, true));
             await db.SaveChangesAsync();
         }
         var badStore = new HistoryArchiveStore(factory, new HistoryRetentionOptions { ArchiveDirectory = Path.Combine(directory, "live.sqlite") });
@@ -163,7 +168,7 @@ public sealed class HistoryArchiveTests : IDisposable
         new() { MerchantId = merchant, ScheduledRunUtc = scheduled, CompletedUtc = scheduled, Status = status };
 
     private static FileSendRecord File(string merchant, DateTimeOffset scheduled, DateTimeOffset processed, bool complete) =>
-        new() { MerchantId = merchant, ContractId = "contract", ScheduledRunUtc = scheduled, ProcessedUtc = processed,
+        new() { MerchantId = merchant, ContractId = ContractId, ScheduledRunUtc = scheduled, ProcessedUtc = processed,
             Status = "Succeeded", ProcessingCompleted = complete, EstateId = Guid.NewGuid().ToString(),
             FileProcessorFileId = Guid.NewGuid().ToString(), FileName = merchant + ".txt" };
 

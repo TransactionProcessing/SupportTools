@@ -2,7 +2,7 @@ namespace TransactionProcessing.MerchantFileProcessor.Services;
 
 public static class HistoryErrorSummary
 {
-    public const int MaximumLength = 2048;
+    public static int MaximumLength { get; } = 2048;
 
     public static string? Bound(string? message)
     {
