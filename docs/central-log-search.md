@@ -14,24 +14,10 @@ or secret store. Environment variables use double underscores for nesting.
 | --- | --- |
 | `CentralLogging__BaseUrl` | HTTPS origin of Central Logging, e.g. `https://central-logging.example` |
 | `CentralLogging__ApiKey` | Server-side key matching Central Logging's `LogIngestion:ApiKey` |
-| `CentralLogging__RequiredRole` | Role required to view logs |
-| `CentralLogging__Identity__Authority` | HTTPS OpenID Connect authority |
-| `CentralLogging__Identity__ClientId` | Registered confidential client ID |
-| `CentralLogging__Identity__ClientSecret` | Client secret, supplied through a secret store |
-| `CentralLogging__Identity__RoleClaimType` | Role claim name, default `roles` |
-| `CentralLogging__Identity__NameClaimType` | Name claim name, default `name` |
 
-Register the externally reachable HTTPS callback `/signin-oidc` with the
-identity provider. Configure the provider to include the required role in the
-ID token. If the application is behind a reverse proxy, configure trusted
-forwarded headers and the public origin in the deployment so the callback URI
-matches the registration.
-
-When OIDC is configured, log search signs users in through the provider.
-Alternatively, a hosting authentication integration may supply an authenticated
-principal with the configured role. Without either identity and role, access is
-denied. Other existing Health Monitoring pages retain their existing access
-behavior.
+Log Search currently has no application-level sign-in or role requirement.
+Anyone who can access Health Monitoring can search and export logs. Restrict
+access at the network or hosting layer if the logs contain sensitive data.
 
 The API key is sent only from the server over HTTPS. Redirects are disabled
 for Central Logging requests. The Central Logging API currently uses the same

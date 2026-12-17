@@ -33,14 +33,6 @@ public static class LogSeverity
               .Sum(item => item.Count);
 }
 
-public static class LogSearchAccess
-{
-    public static String Policy => nameof(LogSearchAccess);
-
-    public static Boolean HasRole(System.Security.Claims.ClaimsPrincipal user, String? role) =>
-        user.Identity?.IsAuthenticated == true && !String.IsNullOrWhiteSpace(role) && user.IsInRole(role);
-}
-
 public static class LogQueryValidation
 {
     public static String? Validate(LogQuery query)
