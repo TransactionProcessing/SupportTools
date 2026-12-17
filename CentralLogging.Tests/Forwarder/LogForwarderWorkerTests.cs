@@ -18,6 +18,60 @@ public sealed class LogForwarderWorkerTests
     private const String CheckpointFileName = "checkpoint.json";
 
     [Fact]
+    public async Task Worker_logs_retry_and_invalid_record_counts_without_sensitive_values()
+    {
+        using TemporaryDirectory directory = new();
+        const String payload = "private-payload-marker";
+        String sourceFile = Path.Combine(directory.Path, SourceFileName);
+        String checkpointPath = Path.Combine(directory.Path, CheckpointFileName);
+        await File.WriteAllTextAsync(sourceFile, "{" + payload + "\n", new UTF8Encoding(false));
+        RecordingLogger logger = new();
+        using RecordingHandler handler = new((attempt, _, _) => attempt == 1
+            ? Task.FromException<HttpResponseMessage>(new HttpRequestException("forwarder-test-key " + payload))
+            : Task.FromResult(new HttpResponseMessage(HttpStatusCode.Accepted)));
+        using HttpClient client = new(handler);
+        LogForwarderWorker worker = CreateWorker(directory.Path, checkpointPath, client, logger);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await handler.ReadRequestAsync();
+            await handler.ReadRequestAsync();
+            await WaitForCheckpointAsync(checkpointPath, sourceFile, Encoding.UTF8.GetByteCount("{" + payload + "\n"));
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+
+        logger.Messages.ShouldContain(message => message.Contains("Batch of", StringComparison.Ordinal) && message.Contains("HttpRequestException", StringComparison.Ordinal));
+        logger.Messages.ShouldContain(message => message.Contains("Retaining 1 invalid", StringComparison.Ordinal));
+        logger.Messages.ShouldContain(message => message.Contains("Forwarded 1 log events", StringComparison.Ordinal));
+        logger.Messages.ShouldContain(message => message.Contains("stopped", StringComparison.Ordinal));
+        logger.Messages.ShouldAllBe(message => !message.Contains(payload, StringComparison.Ordinal) && !message.Contains("forwarder-test-key", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Worker_logs_invalid_configuration_without_credentials()
+    {
+        const String key = "private-key-marker";
+        RecordingLogger logger = new();
+        using HttpClient client = new();
+        LogForwarderWorker worker = new(new SingleClientFactory(client), new ForwarderCheckpointStore(),
+            Options.Create(new ForwarderOptions { ApiKey = key, Endpoint = "invalid" }), logger);
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await Should.ThrowAsync<InvalidOperationException>(async () => await worker.ExecuteTask!);
+            logger.Messages.ShouldContain(message => message.Contains("Critical", StringComparison.Ordinal));
+            logger.Messages.ShouldAllBe(message => !message.Contains(key, StringComparison.Ordinal));
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Worker_retains_invalid_lines_and_continues_forwarding_valid_lines()
     {
         using TemporaryDirectory directory = new();
@@ -152,7 +206,8 @@ public sealed class LogForwarderWorkerTests
             ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
             : await allowRetrySuccess.Task.WaitAsync(cancellationToken));
         using HttpClient client = new(handler);
-        LogForwarderWorker worker = CreateWorker(directory.Path, checkpointPath, client);
+        RecordingLogger logger = new();
+        LogForwarderWorker worker = CreateWorker(directory.Path, checkpointPath, client, logger);
         using CancellationTokenSource cancellation = new();
 
         await worker.StartAsync(cancellation.Token);
@@ -164,6 +219,7 @@ public sealed class LogForwarderWorkerTests
             ReadEventIds(retryAttempt.Body).ShouldBe([eventId]);
 
             (await ReadCheckpointOffsetAsync(checkpointPath, sourceFile)).ShouldBeNull();
+            logger.Messages.ShouldContain(message => message.Contains("ServiceUnavailable", StringComparison.Ordinal));
             allowRetrySuccess.SetResult(new HttpResponseMessage(HttpStatusCode.Accepted));
             await WaitForCheckpointAsync(checkpointPath, sourceFile, Encoding.UTF8.GetByteCount(line + "\n"));
             handler.RequestCount.ShouldBe(2);
@@ -304,12 +360,14 @@ public sealed class LogForwarderWorkerTests
 
         using RecordingHandler restartedHandler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted));
         using HttpClient restartedClient = new(restartedHandler);
-        LogForwarderWorker restartedWorker = CreateWorker(directory.Path, checkpointPath, restartedClient);
+        RecordingLogger resetLogger = new();
+        LogForwarderWorker restartedWorker = CreateWorker(directory.Path, checkpointPath, restartedClient, resetLogger);
         using CancellationTokenSource restartedCancellation = new();
         await restartedWorker.StartAsync(restartedCancellation.Token);
         try
         {
             ReadEventIds((await restartedHandler.ReadRequestAsync()).Body).ShouldBe([eventId]);
+            resetLogger.Messages.ShouldContain(message => message.Contains("truncated or rewritten", StringComparison.Ordinal));
         }
         finally
         {
@@ -355,13 +413,15 @@ public sealed class LogForwarderWorkerTests
 
         using RecordingHandler restartedHandler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted));
         using HttpClient restartedClient = new(restartedHandler);
-        LogForwarderWorker restartedWorker = CreateWorker(directory.Path, checkpointPath, restartedClient);
+        RecordingLogger diagnosticLogger = new();
+        LogForwarderWorker restartedWorker = CreateWorker(directory.Path, checkpointPath, restartedClient, diagnosticLogger);
         using CancellationTokenSource restartedCancellation = new();
         await restartedWorker.StartAsync(restartedCancellation.Token);
         try
         {
             CapturedRequest restartedRequest = await restartedHandler.ReadRequestAsync();
             ReadEventIds(restartedRequest.Body).ShouldBe([firstId]);
+            diagnosticLogger.Messages.ShouldContain(message => message.Contains("truncated or rewritten", StringComparison.Ordinal));
             await WaitForCheckpointAsync(checkpointPath, sourceFile, Encoding.UTF8.GetByteCount(truncatedContent));
         }
         finally
@@ -503,7 +563,8 @@ public sealed class LogForwarderWorkerTests
     private static async Task<Int64?> ReadCheckpointOffsetAsync(String checkpointPath, String filePath)
     {
         if (!File.Exists(checkpointPath)) return null;
-        using JsonDocument document = JsonDocument.Parse(await File.ReadAllTextAsync(checkpointPath));
+        using FileStream stream = new(checkpointPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using JsonDocument document = await JsonDocument.ParseAsync(stream);
         return document.RootElement.TryGetProperty(filePath, out JsonElement entry)
             ? entry.GetProperty("byteOffset").GetInt64()
             : null;
@@ -591,7 +652,7 @@ public sealed class LogForwarderWorkerTests
                                 Func<TState, Exception?, String> formatter)
         {
             lock (this.Messages)
-                this.Messages.Add($"{logLevel} {eventId.Id}: {formatter(state, exception)}");
+                this.Messages.Add($"{logLevel} {eventId.Id}: {formatter(state, exception)} {exception}");
         }
     }
 

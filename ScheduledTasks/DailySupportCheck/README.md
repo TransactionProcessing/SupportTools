@@ -2,6 +2,49 @@
 
 `Invoke-DailySupportCheck.ps1` is a PowerShell template for a daily operational support run. It executes independent checks, reads operational settings from JSON, writes a structured JSON report and a readable HTML report, and posts the check results to the Health Monitoring API when enabled.
 
+## Smallstep CA monitoring
+
+Four optional checks report CA HTTPS health, local Windows service state, certificate expiry and renewal task/log outcomes. They use the normal report and API delivery paths. All four are disabled in the shared configuration until the monitoring host and targets are selected. Enable the applicable sections in `daily-support-check.local.json`, for example:
+
+```json
+{
+  "SmallstepCaHealth": {
+    "Enabled": true,
+    "Url": "https://192.168.1.175:8000/health",
+    "TimeoutSeconds": 10
+  },
+  "SmallstepCaService": {
+    "Enabled": true,
+    "ServiceName": "StepCaDevelopment"
+  },
+  "SmallstepCertificateExpiry": {
+    "Enabled": true,
+    "WarningHours": 12,
+    "CriticalHours": 4,
+    "TimeoutSeconds": 10,
+    "CertificatePaths": ["C:\\ProgramData\\TransactionProcessing\\Certificates\\Development\\server.crt"],
+    "Endpoints": ["https://192.168.1.86:8001/health"]
+  },
+  "SmallstepCertificateRenewal": {
+    "Enabled": true,
+    "Targets": [{
+      "TaskName": "Development CA Certificate Renewal",
+      "TaskPath": "\\",
+      "LogPath": "C:\\ProgramData\\TransactionProcessing\\Certificates\\Development\\renewal.log",
+      "MaxLastRunAgeMinutes": 30
+    }]
+  }
+}
+```
+
+Replace example addresses, paths and task names with deployed values. Relative certificate and log paths resolve beside the configuration file. Enable the service check only on the CA host. Task and file checks also operate on the monitoring host. For other hosts, run checks there or use a separately approved monitoring mechanism. The task identity needs permission to read the public certificate, task status and renewal log. Never configure private key or password paths.
+
+HTTPS probes validate the chain and hostname using the host trust store. Install the independently verified development root in that store before running. CA health requires a successful response with `status: ok`. Expiry checks read public PEM certificates or the live TLS certificate, and report a warning at 12 hours or less and a failure at 4 hours or less, including expired certificates. The live endpoint can reveal a service that has not loaded a renewed certificate. An invalid live certificate fails the TLS handshake, so configure the public PEM file as well when expiry details are needed during a trust failure.
+
+Renewal checks inspect the local task state, last result and optional maximum run age. They recognize the latest success or failure marker in the last 200 lines of the SharedConfiguration renewal log. A subsequent successful renewal clears a previous log failure. Missing logs or logs without a recognized outcome produce a warning unless another failure is present. Log contents are not copied into reports. Check task history, the protected renewal log, CA connectivity, ACME challenge routing and service certificate reload when investigating failures.
+
+These checks only report. They do not restart services, renew certificates or change trust. Daily execution can miss short outages and is insufficient as the sole alerting mechanism for 24-hour certificates. Use more frequent independently scheduled monitoring where required. Verify the CA endpoint, task permissions, log format and live certificate from the actual Windows monitoring host before relying on alerts.
+
 ## Run it interactively
 
 From the repository root:

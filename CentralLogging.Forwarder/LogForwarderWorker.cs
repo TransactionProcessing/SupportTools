@@ -1,4 +1,5 @@
 using System.Text;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Security.Cryptography;
@@ -26,9 +27,9 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
         {
             apiKey = ValidateConfiguration(this.Settings);
         }
-        catch (Exception exception)
+        catch (InvalidOperationException)
         {
-            logger.LogCritical(exception, "Central Logging Forwarder configuration is invalid; the service cannot start.");
+            logger.LogCritical("Central Logging Forwarder configuration is invalid; check source directories, file patterns, endpoint and API key settings.");
             throw;
         }
 
@@ -59,7 +60,7 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
                 }
                 catch (Exception exception)
                 {
-                    logger.LogError(exception, "Log forwarding poll failed; files will be retried.");
+                    logger.LogError("Log forwarding poll failed with {FailureType}; files will be retried.", exception.GetType().Name);
                 }
 
                 try
@@ -92,6 +93,7 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
 
     private async Task PollAsync(HttpClient client, Int32 batchSize, CancellationToken cancellationToken)
     {
+        Stopwatch elapsed = Stopwatch.StartNew();
         HashSet<String> seenFileIdentities = new(StringComparer.OrdinalIgnoreCase);
         HashSet<String> discoveredPaths = new(StringComparer.OrdinalIgnoreCase);
         Boolean scanCompleted = await this.ProcessDirectoriesAsync(client,
@@ -104,6 +106,8 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
                                                      discoveredPaths,
                                                      this.Settings.CheckpointPath,
                                                      cancellationToken);
+        logger.LogDebug("Completed scan with {DiscoveredFileCount} files, {ScanCompleted} status and {ElapsedMilliseconds} ms elapsed.",
+                        discoveredPaths.Count, scanCompleted, elapsed.ElapsedMilliseconds);
     }
 
     private async Task<Boolean> ProcessDirectoriesAsync(HttpClient client,
@@ -157,7 +161,8 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
             }
             catch (Exception exception)
             {
-                logger.LogError(exception, "Could not forward log file {LogFile}; it will be retried.", filePath);
+                logger.LogError("Could not forward log file {LogFile}; failure {FailureType}, HTTP status {HttpStatusCode}. It will be retried.",
+                                filePath, exception.GetType().Name, (exception as HttpRequestException)?.StatusCode);
                 scanCompleted = false;
             }
         }
@@ -178,11 +183,12 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
+            logger.LogDebug("Scanned {LogDirectory} and discovered {FileCount} files.", directory, files.Length);
             return true;
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Could not scan log source directory {LogDirectory}.", directory);
+            logger.LogWarning("Could not scan log source directory {LogDirectory}; failure {FailureType}.", directory, exception.GetType().Name);
             files = [];
             return false;
         }
@@ -194,6 +200,7 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
                                                    HashSet<String> seenFileIdentities,
                                                    CancellationToken cancellationToken)
     {
+        logger.LogDebug("Discovered log file {LogFile}.", filePath);
         await using FileStream file = new(filePath,
                                           FileMode.Open,
                                           FileAccess.Read,
@@ -216,6 +223,7 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
                                                                                                        this.Settings.CheckpointPath,
                                                                                                        cancellationToken);
         Int64 offset = checkpoint.ByteOffset;
+        logger.LogDebug("Loaded checkpoint for {LogFile} at byte {Offset}.", filePath, offset);
         Boolean contentChanged = offset > 0 &&
             (String.IsNullOrEmpty(checkpoint.ContentFingerprint) ||
              checkpoint.ContentFingerprint != await GetContentFingerprintAsync(file, offset, cancellationToken));
@@ -228,6 +236,8 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
             if (lines.Count == 0) return;
 
             List<LogEventInput> events = ParseEvents(lines, filePath, fileIdentity, out Int32 retainedLineCount);
+            if (retainedLineCount > 0)
+                logger.LogWarning("Retaining {RetainedLineCount} invalid log entries from {LogFile} in this batch.", retainedLineCount, filePath);
 
             Int64 batchEnd = lines[^1].NextOffset;
             String contentFingerprint = await GetContentFingerprintAsync(file, batchEnd, cancellationToken);
@@ -276,17 +286,15 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
                 {
                     events.Add(CreateRawLineEvent(line, fileIdentity, item));
                     retainedLineCount++;
-                    logger.LogWarning("Retaining invalid structured log entry from {LogFile} at byte {Offset}.", filePath, line.NextOffset);
                     continue;
                 }
 
                 events.Add(item);
             }
-            catch (JsonException exception)
+            catch (JsonException)
             {
                 events.Add(CreateRawLineEvent(line, fileIdentity, null));
                 retainedLineCount++;
-                logger.LogWarning(exception, "Retaining malformed structured log entry from {LogFile} at byte {Offset}.", filePath, line.NextOffset);
             }
         }
 
@@ -301,11 +309,22 @@ public sealed class LogForwarderWorker(IHttpClientFactory httpClientFactory,
     {
         if (events.Count == 0) return;
 
+        Stopwatch elapsed = Stopwatch.StartNew();
         using StringContent content = new(JsonSerializer.Serialize(events, JsonOptions), Encoding.UTF8, "application/json");
-        using HttpResponseMessage response = await client.PostAsync(this.Settings.Endpoint, content, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        logger.LogInformation("Forwarded {EventCount} log events from {LogFile}; retained {RetainedLineCount} invalid lines.",
-                              events.Count, filePath, retainedLineCount);
+        try
+        {
+            using HttpResponseMessage response = await client.PostAsync(this.Settings.Endpoint, content, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            logger.LogInformation("Forwarded {EventCount} log events from {LogFile}; retained {RetainedLineCount} invalid lines in {ElapsedMilliseconds} ms.",
+                                  events.Count, filePath, retainedLineCount, elapsed.ElapsedMilliseconds);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Batch of {EventCount} events from {LogFile} failed after {ElapsedMilliseconds} ms; failure {FailureType}, HTTP status {HttpStatusCode}. Retry will follow the next poll.",
+                              events.Count, filePath, elapsed.ElapsedMilliseconds, exception.GetType().Name,
+                              (exception as HttpRequestException)?.StatusCode);
+            throw;
+        }
     }
 
     private static LogEventInput CreateRawLineEvent(ParsedLogLine line, String fileIdentity, LogEventInput? source)
