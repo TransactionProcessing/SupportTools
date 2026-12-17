@@ -36,13 +36,13 @@ public sealed partial class HistoryArchiveStore(
                 throw new InvalidOperationException("Archive and live database must be different files.");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // Persist the identity before any archive commit, including the first batch.
-            Execute(source, null, "CREATE TABLE IF NOT EXISTS HistoryArchiveIdentity (Id INTEGER PRIMARY KEY CHECK(Id = 1), Identity TEXT NOT NULL)");
-            Execute(source, null, "INSERT OR IGNORE INTO HistoryArchiveIdentity VALUES (1, $identity)", ("$identity", Guid.NewGuid().ToString("D")));
+            Execute(source, null, HistoryStatement.CreateIdentity);
+            Execute(source, null, HistoryStatement.InsertIdentity, ("$identity", Guid.NewGuid().ToString("D")));
             await using var archive = OpenArchive();
             await archive.OpenAsync(cancellationToken);
             RegisterDates(archive);
-            if (Convert.ToInt64(Scalar(archive, null, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) == 0)
-                Execute(archive, null, "PRAGMA auto_vacuum = INCREMENTAL");
+            if (Convert.ToInt64(Scalar(archive, null, HistoryStatement.CountTables)) == 0)
+                Execute(archive, null, HistoryStatement.EnableIncrementalVacuum);
             var counts = new long[3];
             long bytes = 0;
 
@@ -68,12 +68,12 @@ public sealed partial class HistoryArchiveStore(
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         if (tableIndex == 0)
-                            Execute(archive, archiveTx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
+                            Execute(archive, archiveTx, HistoryStatement.DeleteLines, ("$id", id));
                         CopyRow(source, liveTx, archive, archiveTx, tableIndex, id, batch);
                         if (tableIndex == 0)
                         {
                             foreach (var lineId in ReadIds(source, liveTx,
-                                "SELECT Id FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id)))
+                                HistoryStatement.FindLines, ("$id", id)))
                                 CopyRow(source, liveTx, archive, archiveTx, 1, lineId, batch);
                         }
                     }
@@ -81,10 +81,10 @@ public sealed partial class HistoryArchiveStore(
                     foreach (var id in ids)
                     {
                         if (tableIndex == 0)
-                            Execute(source, liveTx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
+                            Execute(source, liveTx, HistoryStatement.DeleteLines, ("$id", id));
                         Execute(source, liveTx, tableIndex == 0
-                            ? "DELETE FROM FileSendRecords WHERE Id = $id"
-                            : "DELETE FROM MerchantRunRecords WHERE Id = $id", ("$id", id));
+                            ? HistoryStatement.DeleteFile
+                            : HistoryStatement.DeleteRun, ("$id", id));
                     }
                     liveTx.Commit();
                     for (var i = 0; i < 3; i++) counts[i] += batch.Counts[i];
@@ -110,14 +110,14 @@ public sealed partial class HistoryArchiveStore(
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var tx = archive.BeginTransaction();
-            var fileIds = ReadIds(archive, tx, "SELECT Id FROM FileSendRecords WHERE utc_ticks(ProcessedUtc) <= $cutoff ORDER BY Id LIMIT $limit",
+            var fileIds = ReadIds(archive, tx, HistoryStatement.FindExpiredFiles,
                 ("$cutoff", cutoff), ("$limit", options.BatchSize));
             foreach (var id in fileIds)
             {
-                deleted[1] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecordLineStatuses WHERE FileSendRecordId = $id", ("$id", id));
-                deleted[0] += ExecuteCount(archive, tx, "DELETE FROM FileSendRecords WHERE Id = $id", ("$id", id));
+                deleted[1] += ExecuteCount(archive, tx, HistoryStatement.DeleteLines, ("$id", id));
+                deleted[0] += ExecuteCount(archive, tx, HistoryStatement.DeleteFile, ("$id", id));
             }
-            var runs = ExecuteCount(archive, tx, "DELETE FROM MerchantRunRecords WHERE Id IN (SELECT Id FROM MerchantRunRecords WHERE utc_ticks(CompletedUtc) <= $cutoff ORDER BY Id LIMIT $limit)",
+            var runs = ExecuteCount(archive, tx, HistoryStatement.DeleteExpiredRuns,
                 ("$cutoff", cutoff), ("$limit", options.BatchSize));
             deleted[2] += runs;
             tx.Commit();
@@ -136,34 +136,21 @@ public sealed partial class HistoryArchiveStore(
 
     private static void EnsureArchive(SqliteConnection source, SqliteTransaction liveTx, SqliteConnection archive, SqliteTransaction archiveTx)
     {
-        var identity = Scalar(source, liveTx, "SELECT Identity FROM HistoryArchiveIdentity WHERE Id = 1");
-        Execute(archive, archiveTx, "CREATE TABLE IF NOT EXISTS HistoryArchiveIdentity (Id INTEGER PRIMARY KEY CHECK(Id = 1), Identity TEXT NOT NULL)");
-        Execute(archive, archiveTx, "INSERT OR IGNORE INTO HistoryArchiveIdentity VALUES (1, $identity)", ("$identity", identity));
-        if (!Equals(identity, Scalar(archive, archiveTx, "SELECT Identity FROM HistoryArchiveIdentity WHERE Id = 1")))
+        var identity = Scalar(source, liveTx, HistoryStatement.ReadIdentity);
+        Execute(archive, archiveTx, HistoryStatement.CreateIdentity);
+        Execute(archive, archiveTx, HistoryStatement.InsertIdentity, ("$identity", identity));
+        if (!Equals(identity, Scalar(archive, archiveTx, HistoryStatement.ReadIdentity)))
             throw new InvalidOperationException("Archive belongs to a different live database.");
         foreach (var table in HistoryArchiveTables.All)
             Execute(archive, archiveTx, table.CreateSql);
-        Execute(archive, archiveTx, "CREATE INDEX IF NOT EXISTS IX_ArchiveLines_File ON FileSendRecordLineStatuses (FileSendRecordId, LineNumber)");
+        Execute(archive, archiveTx, HistoryStatement.IndexLines);
     }
 
     private List<long> EligibleIds(SqliteConnection source, SqliteTransaction tx, int table, DateTimeOffset now)
     {
         var cutoff = now.AddDays(-options.ArchiveAfterDays).UtcTicks;
         var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).UtcTicks;
-        var sql = table == 0 ? """
-            SELECT f.Id FROM FileSendRecords f
-            WHERE utc_ticks(f.ProcessedUtc) <= $cutoff AND utc_ticks(f.ScheduledRunUtc) < $today
-              AND (f.Status <> 'Succeeded' OR (f.ProcessingCompleted = 1 AND EXISTS (
-                SELECT 1 FROM MerchantRunRecords r WHERE r.MerchantId = f.MerchantId
-                AND r.ScheduledRunUtc = f.ScheduledRunUtc AND r.Status = 'Succeeded')))
-            ORDER BY f.Id LIMIT $limit
-            """ : """
-            SELECT r.Id FROM MerchantRunRecords r
-            WHERE utc_ticks(r.CompletedUtc) <= $cutoff AND utc_ticks(r.ScheduledRunUtc) < $today
-              AND NOT EXISTS (SELECT 1 FROM FileSendRecords f WHERE f.MerchantId = r.MerchantId
-                AND f.ScheduledRunUtc = r.ScheduledRunUtc)
-            ORDER BY r.Id LIMIT $limit
-            """;
+        var sql = table == 0 ? HistoryStatement.FindEligibleFiles : HistoryStatement.FindEligibleRuns;
         return ReadIds(source, tx, sql, ("$cutoff", cutoff), ("$today", today), ("$limit", options.BatchSize));
     }
 
@@ -195,36 +182,36 @@ public sealed partial class HistoryArchiveStore(
 
     private static void ReclaimIncrementally(SqliteConnection connection)
     {
-        if (Convert.ToInt32(Scalar(connection, null, "PRAGMA auto_vacuum")) == 2)
-            Execute(connection, null, "PRAGMA incremental_vacuum(128)");
+        if (Convert.ToInt32(Scalar(connection, null, HistoryStatement.ReadVacuumMode)) == 2)
+            Execute(connection, null, HistoryStatement.VacuumPages);
     }
 
-    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? tx, string statement, params (string, object?)[] args)
+    private static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? tx, HistoryStatement statement, params (string, object?)[] args)
     {
-        var command = new SqliteCommand(statement, connection, tx);
+        var command = HistorySql.CreateCommand(statement, connection, tx);
         foreach (var (name, value) in args) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return command;
     }
 
-    private static void Execute(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    private static void Execute(SqliteConnection c, SqliteTransaction? tx, HistoryStatement sql, params (string, object?)[] args)
     {
         using var command = Command(c, tx, sql, args);
         command.ExecuteNonQuery();
     }
 
-    private static int ExecuteCount(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    private static int ExecuteCount(SqliteConnection c, SqliteTransaction? tx, HistoryStatement sql, params (string, object?)[] args)
     {
         using var command = Command(c, tx, sql, args);
         return command.ExecuteNonQuery();
     }
 
-    private static object? Scalar(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    private static object? Scalar(SqliteConnection c, SqliteTransaction? tx, HistoryStatement sql, params (string, object?)[] args)
     {
         using var command = Command(c, tx, sql, args);
         return command.ExecuteScalar();
     }
 
-    private static List<long> ReadIds(SqliteConnection c, SqliteTransaction tx, string sql, params (string, object?)[] args)
+    private static List<long> ReadIds(SqliteConnection c, SqliteTransaction tx, HistoryStatement sql, params (string, object?)[] args)
     {
         using var command = Command(c, tx, sql, args);
         using var reader = command.ExecuteReader();

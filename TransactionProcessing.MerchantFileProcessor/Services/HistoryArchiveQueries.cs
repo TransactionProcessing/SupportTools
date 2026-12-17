@@ -16,16 +16,7 @@ public sealed partial class HistoryArchiveStore
         await using var connection = OpenReadOnly();
         await connection.OpenAsync(cancellationToken);
         RegisterDates(connection);
-        using var command = Command(connection, null, """
-            SELECT Kind, Id, MerchantId, FileName, Status, Stamp, ErrorMessage FROM (
-              SELECT 'File' Kind, Id, MerchantId, FileName, Status, utc_ticks(ProcessedUtc) Stamp, ErrorMessage FROM FileSendRecords
-              UNION ALL
-              SELECT 'Run', Id, MerchantId, NULL, Status, utc_ticks(CompletedUtc), ErrorMessage FROM MerchantRunRecords
-            ) WHERE Stamp > $expiry AND ($merchant = '' OR MerchantId = $merchant)
-              AND ($file = '' OR instr(lower(coalesce(FileName, '')), lower($file)) > 0)
-              AND Stamp >= $from AND Stamp < $until
-            ORDER BY Stamp DESC, Kind, Id DESC LIMIT 100 OFFSET $offset
-            """, SearchParameters(merchant, file, from, through, page, now));
+        using var command = Command(connection, null, HistoryStatement.SearchHistory, SearchParameters(merchant, file, from, through, page, now));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         List<ArchivedHistoryRow> rows = [];
         while (await reader.ReadAsync(cancellationToken))
@@ -56,11 +47,7 @@ public sealed partial class HistoryArchiveStore
         await using var connection = OpenReadOnly();
         await connection.OpenAsync(cancellationToken);
         RegisterDates(connection);
-        using var command = Command(connection, null, """
-            SELECT l.LineNumber, l.ProcessingStatus, l.TransactionId, l.RejectionReason, l.LineData
-            FROM FileSendRecordLineStatuses l JOIN FileSendRecords f ON f.Id = l.FileSendRecordId
-            WHERE f.Id = $id AND utc_ticks(f.ProcessedUtc) > $expiry ORDER BY l.LineNumber LIMIT 1000 OFFSET $offset
-            """, ("$id", fileId), ("$expiry", now.AddDays(-options.RetainDays).UtcTicks),
+        using var command = Command(connection, null, HistoryStatement.ReadFileLines, ("$id", fileId), ("$expiry", now.AddDays(-options.RetainDays).UtcTicks),
             ("$offset", (long)Math.Clamp(page, 0, 100000) * 1000));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         List<ArchivedLine> lines = [];
