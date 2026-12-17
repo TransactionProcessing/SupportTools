@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CentralLogging.Api.Data;
 using CentralLogging.Api.Endpoints;
+using CentralLogging.Api.Hosting;
 using CentralLogging.Shared;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
@@ -63,6 +64,10 @@ builder.Logging.AddProvider(new TraceFileLoggerProvider(traceDirectory, "central
 builder.Services.AddWindowsService(options => options.ServiceName = "Central Logging API");
 
 builder.WebHost.ConfigureTransactionProcessingHttps();
+Int32 httpsPort = builder.Configuration.GetValue("CentralLogging:HttpsPort", CentralLoggingListener.DefaultPort);
+if (httpsPort is < 1 or > 65535)
+    throw new InvalidOperationException("CentralLogging:HttpsPort must be between 1 and 65535.");
+builder.WebHost.ConfigureKestrel(options => CentralLoggingListener.Configure(options, httpsPort));
 
 String? configuredConnectionString = builder.Configuration.GetConnectionString("CentralLogs");
 if (String.IsNullOrWhiteSpace(configuredConnectionString))

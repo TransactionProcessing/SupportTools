@@ -16,7 +16,7 @@ Configure these environment variables on each development, staging, and producti
 |---|---|
 | All four hosts | `ServiceOptions__KestrelOptions__Path`, `ServiceOptions__KestrelOptions__Password` |
 
-The path must be an absolute path to a PFX accessible by the service identity. Existing service ports are retained: CentralLogging API `7100`, HealthMonitoring `9620`, MerchantFileProcessor `9601`, and MerchantPos `9600`. The workflow bindings and health probes use HTTPS. CentralLogging API's `CENTRAL_LOGGING_API_LISTEN_URLS` environment variable may choose the binding host/port, but the workflow enforces the HTTPS scheme.
+The path must be an absolute path to a PFX accessible by the service identity. Existing service ports are retained: CentralLogging API `7100`, HealthMonitoring `9620`, MerchantFileProcessor `9601`, and MerchantPos `9600`. The workflow bindings and health probes use HTTPS. CentralLogging API binds HTTPS on all interfaces. Set `CentralLogging__HttpsPort` to override port 7100; its explicit Kestrel listener takes precedence over URL-based bindings.
 
 For local runs, create a trusted localhost development certificate and configure the two Kestrel environment variables in the shell before starting the host. Example:
 
