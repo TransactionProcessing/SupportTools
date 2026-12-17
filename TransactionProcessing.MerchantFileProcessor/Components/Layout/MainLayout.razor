@@ -21,6 +21,7 @@
             <div class="nav-group-label">Operations</div>
             <NavLink class="nav-link" href="/ops" Match="NavLinkMatch.All">Overview</NavLink>
             <NavLink class="nav-link" href="/ops/runs">Run history</NavLink>
+            <NavLink class="nav-link" href="/ops/history-archive">History archive</NavLink>
         </nav>
 
         <nav class="sidebar-nav sidebar-nav-spaced" aria-label="Configuration">
@@ -73,6 +74,7 @@
         "ops/config/merchants" => "Merchants",
         "ops/config/file-profiles" => "File profiles",
         "ops/runs" => "Run history",
+        "ops/history-archive" => "History archive",
         "status" => "Merchant file activity",
         _ when Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("status/", StringComparison.OrdinalIgnoreCase) => "Merchant file detail",
         _ when Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("ops/config/file-profiles/", StringComparison.OrdinalIgnoreCase) => "File profile",
@@ -89,6 +91,7 @@
         "ops/config/file-profiles" => "Profile metadata and field tables.",
         "ops/config/file-profiles/" => "Profile detail and field editing.",
         "ops/runs" => "Recent processing execution history.",
+        "ops/history-archive" => "Read-only archived processing history.",
         "status" => "Merchant rollups and latest file activity.",
         _ when Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("status/", StringComparison.OrdinalIgnoreCase) => "Line-level file drilldown and error details.",
         _ when Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("ops/config/file-profiles/", StringComparison.OrdinalIgnoreCase) => "Profile metadata and field editing.",

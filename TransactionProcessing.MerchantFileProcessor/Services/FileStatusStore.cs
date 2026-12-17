@@ -172,7 +172,7 @@ public sealed class FileStatusStore(
             MerchantName = ResolveMerchantName(merchant),
             ScheduledRunUtc = scheduledRunUtc,
             Status = status,
-            ErrorMessage = string.IsNullOrWhiteSpace(errorMessage) ? null : Truncate(errorMessage, 2048),
+            ErrorMessage = HistoryErrorSummary.Bound(errorMessage),
             CompletedUtc = DateTimeOffset.UtcNow
         });
 
@@ -271,7 +271,7 @@ public sealed class FileStatusStore(
             RecordCount = request.File?.RecordCount,
             TotalAmount = request.File?.TotalAmount,
             Status = request.Status,
-            ErrorMessage = string.IsNullOrWhiteSpace(request.ErrorMessage) ? null : Truncate(request.ErrorMessage, 2048),
+            ErrorMessage = HistoryErrorSummary.Bound(request.ErrorMessage),
             ProcessingCompleted = request.Status == FileSendStatuses.Failed,
             ProcessedUtc = DateTimeOffset.UtcNow
         };
