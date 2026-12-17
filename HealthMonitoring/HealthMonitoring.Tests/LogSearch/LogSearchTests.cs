@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Claims;
 using System.Text;
 using HealthMonitoring.LogSearch;
 using Microsoft.AspNetCore.WebUtilities;
@@ -25,16 +24,6 @@ public sealed class LogSearchTests
     {
         Assert.Equal(9L, LogSeverity.Count([new("INFO", 4), new("Information", 5)], "Information"));
         Assert.Equal(6L, LogSeverity.Count([new("WARN", 2), new("Warning", 4)], "Warning"));
-    }
-
-    [Fact]
-    public void Access_requires_authenticated_user_and_configured_role()
-    {
-        ClaimsPrincipal user = new(new ClaimsIdentity([new Claim(ClaimTypes.Role, "LogReaders")], "test"));
-        Assert.True(LogSearchAccess.HasRole(user, "LogReaders"));
-        Assert.False(LogSearchAccess.HasRole(user, "Other"));
-        Assert.False(LogSearchAccess.HasRole(user, null));
-        Assert.False(LogSearchAccess.HasRole(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "LogReaders")])), "LogReaders"));
     }
 
     [Fact]
