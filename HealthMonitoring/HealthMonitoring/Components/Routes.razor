@@ -1,7 +1,15 @@
+@using Microsoft.AspNetCore.Components.Authorization
 <Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">
         <InitializationGate>
-            <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    <div class="panel">
+                        <p>Log search requires an authorized account.</p>
+                        <form method="get" action="/log-search"><button class="button" type="submit">Continue to sign in</button></form>
+                    </div>
+                </NotAuthorized>
+            </AuthorizeRouteView>
         </InitializationGate>
     </Found>
     <NotFound>
