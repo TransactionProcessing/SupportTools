@@ -1,8 +1,17 @@
 using System.Reflection;
 using CentralLogging.Forwarder;
-using CentralLogging.Shared;
+using NLog;
+using NLog.Extensions.Logging;
 using TransactionProcessing.ConfigurationService;
 using TransactionProcessing.Shared.Extensions;
+
+String traceDirectory = Environment.GetEnvironmentVariable("CENTRAL_LOGGING_TRACE_DIRECTORY")
+    ?? (OperatingSystem.IsWindows() ? @"C:\home\txnproc\trace" : "/home/txnproc/trace");
+LogManager.Setup().LoadConfigurationFromFile(Path.Combine(AppContext.BaseDirectory, "NLog.config"));
+NLog.Config.LoggingConfiguration nlogConfiguration = LogManager.Configuration
+    ?? throw new InvalidOperationException("NLog configuration could not be loaded.");
+nlogConfiguration.Variables["traceDirectory"] = traceDirectory;
+LogManager.ReconfigExistingLoggers();
 
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
@@ -35,17 +44,11 @@ builder.Configuration.TrackConfigurationProviders(configuration => {
 });
 builder.Configuration.AddEnvironmentVariables();
 
-builder.Logging.AddSimpleConsole(options =>
+builder.Logging.ClearProviders();
+builder.Logging.AddNLog(new NLogProviderOptions
 {
-    options.SingleLine = true;
-    options.TimestampFormat = "yyyy-MM-dd HH:mm:ss.fff ";
-    options.UseUtcTimestamp = true;
+    RemoveLoggerFactoryFilter = true
 });
-FileInfo assemblyFile = new(Assembly.GetExecutingAssembly().Location);
-String assemblyDirectory = assemblyFile.Directory!.FullName;
-String traceDirectory = Environment.GetEnvironmentVariable("CENTRAL_LOGGING_TRACE_DIRECTORY")
-    ?? (OperatingSystem.IsWindows() ? @"C:\home\txnproc\trace" : "/home/txnproc/trace");
-builder.Logging.AddProvider(new TraceFileLoggerProvider(traceDirectory, "central-logging-forwarder"));
 
 builder.Services.AddWindowsService(options => options.ServiceName = "Central Logging Forwarder");
 builder.Services.Configure<ForwarderOptions>(builder.Configuration.GetSection(ForwarderOptions.SectionName));
@@ -53,4 +56,11 @@ builder.Services.AddHttpClient("CentralLogs", client => client.Timeout = TimeSpa
 builder.Services.AddSingleton<ForwarderCheckpointStore>();
 builder.Services.AddHostedService<LogForwarderWorker>();
 
-await builder.Build().RunAsync();
+try
+{
+    await builder.Build().RunAsync();
+}
+finally
+{
+    LogManager.Shutdown();
+}

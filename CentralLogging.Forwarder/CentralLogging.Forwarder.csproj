@@ -8,11 +8,12 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
+    <PackageReference Include="NLog.Extensions.Logging" Version="6.3.0" />
     <PackageReference Include="TransactionProcessing.ConfigurationService" Version="2026.12.4" />
     <PackageReference Include="TransactionProcessing.Shared" Version="2026.12.4" />
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../CentralLogging.Shared/TraceFileLoggerProvider.cs" Link="Logging/TraceFileLoggerProvider.cs" />
+    <None Update="NLog.config" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,9 +1,16 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace CentralLogging.Forwarder;
 
 public sealed class ForwarderCheckpointStore
 {
+    private readonly ILogger<ForwarderCheckpointStore>? Logger;
+
+    public ForwarderCheckpointStore() { }
+
+    public ForwarderCheckpointStore(ILogger<ForwarderCheckpointStore> logger) => this.Logger = logger;
+
     private readonly SemaphoreSlim Gate = new(1, 1);
     private Dictionary<String, FileCheckpoint>? Checkpoints;
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
@@ -31,10 +38,19 @@ public sealed class ForwarderCheckpointStore
             {
                 if (String.IsNullOrEmpty(atPath.FileIdentity)) return new FileCheckpoint { FileIdentity = fileIdentity };
                 if (atPath.FileIdentity == fileIdentity) return atPath;
+                this.Logger?.LogInformation("Log file at {LogFile} has a new identity; checking for a rotated checkpoint.", path);
             }
 
-            return checkpoints.Values.FirstOrDefault(entry => entry.FileIdentity == fileIdentity)
-                ?? new FileCheckpoint { FileIdentity = fileIdentity };
+            KeyValuePair<String, FileCheckpoint> previous = checkpoints.FirstOrDefault(pair => pair.Value.FileIdentity == fileIdentity);
+            if (previous.Value is not null)
+            {
+                this.Logger?.LogInformation("Reusing rotated checkpoint for {LogFile} from {PreviousLogFile} at byte {Offset}.",
+                                            path, previous.Key, previous.Value.ByteOffset);
+                return previous.Value;
+            }
+
+            this.Logger?.LogDebug("No checkpoint found for {LogFile}; starting at byte zero.", path);
+            return new FileCheckpoint { FileIdentity = fileIdentity };
         }
         finally
         {
@@ -53,7 +69,7 @@ public sealed class ForwarderCheckpointStore
         try
         {
             await this.LoadAsync(checkpointPath, cancellationToken);
-            Dictionary<String, FileCheckpoint> checkpoints = this.Checkpoints!;
+            Dictionary<String, FileCheckpoint> checkpoints = new(this.Checkpoints!, StringComparer.OrdinalIgnoreCase);
             foreach (String oldPath in checkpoints.Where(pair => pair.Value.FileIdentity == fileIdentity &&
                                                                        !String.Equals(pair.Key, path, StringComparison.OrdinalIgnoreCase))
                                                          .Select(pair => pair.Key).ToArray())
@@ -65,7 +81,8 @@ public sealed class ForwarderCheckpointStore
                 ByteOffset = offset,
                 ContentFingerprint = contentFingerprint
             };
-            await this.PersistAsync(checkpointPath, cancellationToken);
+            await this.PersistAsync(checkpointPath, checkpoints, cancellationToken);
+            this.Checkpoints = checkpoints;
         }
         finally
         {
@@ -82,7 +99,7 @@ public sealed class ForwarderCheckpointStore
         try
         {
             await this.LoadAsync(checkpointPath, cancellationToken);
-            Dictionary<String, FileCheckpoint> checkpoints = this.Checkpoints!;
+            Dictionary<String, FileCheckpoint> checkpoints = new(this.Checkpoints!, StringComparer.OrdinalIgnoreCase);
             String[] stalePaths = checkpoints.Where(pair =>
                     String.IsNullOrEmpty(pair.Value.FileIdentity)
                         ? !discoveredPaths.Contains(pair.Key)
@@ -91,8 +108,10 @@ public sealed class ForwarderCheckpointStore
                 .ToArray();
 
             if (stalePaths.Length == 0) return;
+            this.Logger?.LogDebug("Removing {CheckpointCount} checkpoints for files no longer present.", stalePaths.Length);
             foreach (String stalePath in stalePaths) checkpoints.Remove(stalePath);
-            await this.PersistAsync(checkpointPath, cancellationToken);
+            await this.PersistAsync(checkpointPath, checkpoints, cancellationToken);
+            this.Checkpoints = checkpoints;
         }
         finally
         {
@@ -101,6 +120,7 @@ public sealed class ForwarderCheckpointStore
     }
 
     private async Task PersistAsync(String checkpointPath,
+                                    Dictionary<String, FileCheckpoint> checkpoints,
                                     CancellationToken cancellationToken)
     {
         String fullPath = Path.GetFullPath(checkpointPath);
@@ -111,7 +131,7 @@ public sealed class ForwarderCheckpointStore
             await using (FileStream stream = File.Create(temporaryPath))
             {
                 await JsonSerializer.SerializeAsync(stream,
-                                                     this.Checkpoints,
+                                                     checkpoints,
                                                      SerializerOptions,
                                                      cancellationToken);
             }
