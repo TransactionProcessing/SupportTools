@@ -1,5 +1,26 @@
 {
   "ReportRetentionDays": 7,
+  "SmallstepCaHealth": {
+    "Enabled": false,
+    "Url": "",
+    "TimeoutSeconds": 10
+  },
+  "SmallstepCaService": {
+    "Enabled": false,
+    "ServiceName": "StepCaDevelopment"
+  },
+  "SmallstepCertificateExpiry": {
+    "Enabled": false,
+    "WarningHours": 12,
+    "CriticalHours": 4,
+    "TimeoutSeconds": 10,
+    "CertificatePaths": [],
+    "Endpoints": []
+  },
+  "SmallstepCertificateRenewal": {
+    "Enabled": false,
+    "Targets": []
+  },
   "ServerStatusApi": {
     "Enabled": true,
     "BaseUrl": "https://192.168.1.86:9620",
