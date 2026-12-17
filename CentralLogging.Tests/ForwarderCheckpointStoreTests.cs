@@ -8,6 +8,7 @@ namespace CentralLogging.Tests;
 public sealed class ForwarderCheckpointStoreTests
 {
     private const String FileIdentity = "file-one";
+    private const String SourcePath = "source";
     private const String CheckpointFileName = "checkpoint.json";
 
     [Fact]
@@ -17,12 +18,12 @@ public sealed class ForwarderCheckpointStoreTests
         String checkpointPath = Path.Combine(directory.Path, CheckpointFileName);
         Directory.CreateDirectory(checkpointPath);
         ForwarderCheckpointStore store = new();
-        Exception? failure = await Record.ExceptionAsync(() => store.SaveOffsetAsync("source", FileIdentity, 143, checkpointPath, CancellationToken.None));
+        Exception? failure = await Record.ExceptionAsync(() => store.SaveOffsetAsync(SourcePath, FileIdentity, 143, checkpointPath, CancellationToken.None));
         (failure is IOException or UnauthorizedAccessException).ShouldBeTrue();
-        (await store.GetOffsetAsync("source", FileIdentity, checkpointPath, CancellationToken.None)).ShouldBe(0);
+        (await store.GetOffsetAsync(SourcePath, FileIdentity, checkpointPath, CancellationToken.None)).ShouldBe(0);
         Directory.Delete(checkpointPath);
-        await store.SaveOffsetAsync("source", FileIdentity, 143, checkpointPath, CancellationToken.None);
-        (await store.GetOffsetAsync("source", FileIdentity, checkpointPath, CancellationToken.None)).ShouldBe(143);
+        await store.SaveOffsetAsync(SourcePath, FileIdentity, 143, checkpointPath, CancellationToken.None);
+        (await store.GetOffsetAsync(SourcePath, FileIdentity, checkpointPath, CancellationToken.None)).ShouldBe(143);
     }
 
     [Fact]
@@ -80,9 +81,17 @@ public sealed class ForwarderCheckpointStoreTests
     private sealed class CheckpointLogger : ILogger<ForwarderCheckpointStore>
     {
         public List<String> Messages { get; } = [];
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public Boolean IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull
+        {
+            _ = state;
+            return null;
+        }
+        public Boolean IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-                                Func<TState, Exception?, String> formatter) => this.Messages.Add(formatter(state, exception));
+                                Func<TState, Exception?, String> formatter)
+        {
+            if (this.IsEnabled(logLevel))
+                this.Messages.Add($"{logLevel} {eventId.Id}: {formatter(state, exception)}");
+        }
     }
 }
