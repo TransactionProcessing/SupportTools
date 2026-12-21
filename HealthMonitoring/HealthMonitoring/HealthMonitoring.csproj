@@ -6,6 +6,9 @@
     <UserSecretsId>dotnet-HealthMonitoring</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <Content Update="appsettings.staging.json">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <Content Update="appsettings.Development.json">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
