@@ -1,7 +1,8 @@
-using System.Reflection;
 using CentralLogging.Forwarder;
+using Microsoft.AspNetCore.Builder;
 using NLog;
 using NLog.Extensions.Logging;
+using System.Reflection;
 using TransactionProcessing.ConfigurationService;
 using TransactionProcessing.Shared.Extensions;
 
@@ -13,7 +14,7 @@ NLog.Config.LoggingConfiguration nlogConfiguration = LogManager.Configuration
 nlogConfiguration.Variables["traceDirectory"] = traceDirectory;
 LogManager.ReconfigExistingLoggers();
 
-HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 bool isIntegrationTest = builder.Environment.IsEnvironment("IntegrationTest");
 // Now get the values from the config
