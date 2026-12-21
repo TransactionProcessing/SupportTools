@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settlement diagnostics</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header><div class="brand"><span class="mark">S</span><span>Operations <b>/</b> Settlement</span></div><span id="mode" class="mode">Diagnostic workspace</span></header>
+<main>
+<div class="eyebrow">OPERATIONS TOOLKIT</div>
+<h1>Settlement diagnostics</h1>
+<p class="intro">Compare the settlement aggregate with its read model and investigate discrepancies.</p>
+<section class="panel">
+<h2>Diagnostic scope</h2>
+<form id="scope">
+<label>Estate ID<input id="estate" value="demo-estate" required maxlength="100"></label>
+<label>Merchant ID<input id="merchant" value="demo-merchant" required maxlength="100"></label>
+<label>Settlement date<input id="date" type="date" required></label>
+<button type="submit" id="run">Run diagnostics <span aria-hidden="true">→</span></button>
+</form>
+</section>
+<div id="error" role="alert" hidden></div>
+<div id="results" hidden>
+<div class="section-head"><div><div class="eyebrow">LATEST CHECK</div><h2>Settlement overview</h2></div><span id="status" class="badge"></span></div>
+<div class="sources">
+<section class="panel source"><div class="source-title"><span class="icon">A</span><div><h3>Aggregate stream</h3><small>Replayed events</small></div></div><div id="aggregate"></div></section>
+<section class="panel source"><div class="source-title"><span class="icon blue">R</span><div><h3>Read model</h3><small>Projection record</small></div></div><div id="readmodel"></div></section>
+</div>
+<section class="panel findings" id="breakdown" hidden><h2>Replayed fee breakdown</h2><div id="fee-details"></div></section>
+<section class="panel findings" id="pending-panel" hidden><h2>Pending fee investigation</h2>
+<div class="section-head" id="filter-bar" hidden><span id="filter-label"></span><button id="clear-filter" type="button">Show all fees</button></div>
+<p class="meta" id="pending-summary"></p><div class="pending-scroll"><table><thead><tr><th>Transaction / fee</th><th>Value</th><th>Age / due date</th><th>Evidence and next step</th></tr></thead><tbody id="pending-rows"></tbody></table></div><div class="pager" id="pending-pager"></div></section>
+<section class="panel findings"><div class="section-head"><div><div class="eyebrow">ANALYSIS</div><h2>Detected issues</h2></div><span id="count" class="count"></span></div>
+<div id="issues"></div>
+<div id="actions" hidden><button id="repair" type="button">Simulate projection repair</button><small>Demo only. Updates the in-memory read model and checks again.</small></div>
+</section>
+<section class="panel findings" id="comparison-panel" hidden><h2>Fee-level comparison</h2>
+<div class="section-head"><span id="comparison-summary" class="meta"></span><button id="comparison-all" type="button">Show all cases</button></div>
+<div class="pending-scroll"><table><thead><tr><th>Transaction / fee</th><th>Stream</th><th>SQL base row</th><th>Result</th></tr></thead><tbody id="comparison-rows"></tbody></table></div><div class="pager" id="comparison-pager"></div></section>
+<p id="checked" class="foot"></p>
+</div>
+</main>
+<script src="/app.js"></script>
+</body></html>
