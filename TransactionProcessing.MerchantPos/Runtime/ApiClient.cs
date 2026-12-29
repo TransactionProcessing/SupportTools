@@ -32,7 +32,8 @@ public interface IApiClient
     Task<Result<Decimal>> GetBalance(MerchantConfig cfg, TokenResponse token, CancellationToken cancellationToken);
     Task<Result<SaleResponse>> SendSale(MerchantConfig cfg, TokenResponse token, Product product, Decimal value,
                                         Int32 transactionNumber, CancellationToken cancellationToken);
-    Task<Result> SendDeposit(MerchantConfig cfg, TokenResponse token, decimal amount, CancellationToken cancellationToken);
+    Task<Result> SendDeposit(MerchantConfig cfg, TokenResponse token, decimal amount, string reference, CancellationToken cancellationToken);
+    Task<Result<bool>> IsDepositConfirmed(MerchantConfig cfg, TokenResponse token, string reference, DateTimeOffset submittedAt, CancellationToken cancellationToken);
     Task<Result> SendReconciliation(MerchantConfig cfg, TokenResponse token, List<OperatorTotal> totals, CancellationToken cancellationToken);
 }
 
@@ -167,7 +168,7 @@ public class ApiClient : TransactionProcessing.ClientProxyBase.ClientProxyBase, 
     public async Task<Result<Decimal>> GetBalance(MerchantConfig cfg,
                                           TokenResponse token,
                                           CancellationToken cancellationToken) {
-        Result<MerchantBalanceResponse> result = await this.TransactionProcessorClient.GetMerchantBalance(token.AccessToken, cfg.EstateId, cfg.MerchantId, cancellationToken);
+        Result<MerchantBalanceResponse> result = await this.TransactionProcessorClient.GetMerchantBalance(token.AccessToken, cfg.EstateId, cfg.MerchantId, cancellationToken, liveBalance: true);
         
         if (result.Value is not Success<MerchantBalanceResponse> { Value: var balance }) {
             Logger.LogWarning($"Error retrieving merchant balance for merchant {cfg.MerchantName}");
@@ -214,11 +215,12 @@ public class ApiClient : TransactionProcessing.ClientProxyBase.ClientProxyBase, 
     public async Task<Result> SendDeposit(MerchantConfig cfg,
                                   TokenResponse token,
                                   Decimal amount,
+                                  string reference,
                                   CancellationToken cancellationToken) {
         var result = await this.TransactionProcessorClient.MakeMerchantDeposit(token.AccessToken, cfg.EstateId, cfg.MerchantId, new MakeMerchantDepositRequest {
             Amount = amount,
             DepositDateTime = DateTime.UtcNow,
-            Reference = $"AutoDeposit{DateTime.UtcNow:yyyy-MM-dd}"
+            Reference = reference
         }, cancellationToken);
 
         if (!result.IsSuccess()) {
@@ -226,6 +228,18 @@ public class ApiClient : TransactionProcessing.ClientProxyBase.ClientProxyBase, 
         }
         return result;
 
+    }
+
+    public async Task<Result<bool>> IsDepositConfirmed(MerchantConfig cfg, TokenResponse token,
+        string reference, DateTimeOffset submittedAt, CancellationToken cancellationToken)
+    {
+        var result = await TransactionProcessorClient.GetMerchantBalanceHistory(
+            token.AccessToken, cfg.EstateId, cfg.MerchantId,
+            submittedAt.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(1), cancellationToken);
+        if (result.Value is not Success<List<MerchantBalanceChangedEntryResponse>> { Value: var entries })
+            return ResultExtensions.AsFailure<bool>(result.Value);
+
+        return Results.Ok(entries.Any(entry => entry.Reference == reference));
     }
 
     public async Task<Result> SendReconciliation(MerchantConfig cfg,
