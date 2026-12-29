@@ -27,6 +27,9 @@ public sealed class MerchantMetrics
         metric.SetBalance(balance);
     }
 
+    public void IncrementDepositRecoveries(Guid merchantId)
+        => Get(merchantId).IncrementDepositRecoveries();
+
     public void SetLastEndOfDay(Guid merchantId)
     {
         var metric = Get(merchantId);
@@ -38,6 +41,7 @@ public sealed class MerchantMetricSnapshot
 {
     private int salesCount;
     private int failedSales;
+    private int depositRecoveries;
     private decimal balance;
     private DateTime? lastSaleUtc;
     private DateTime? lastEndOfDay;
@@ -45,6 +49,7 @@ public sealed class MerchantMetricSnapshot
     public int SalesCount => salesCount;
 
     public int FailedSales => failedSales;
+    public int DepositRecoveries => depositRecoveries;
 
     public decimal Balance => balance;
 
@@ -62,6 +67,9 @@ public sealed class MerchantMetricSnapshot
     {
         Interlocked.Increment(ref failedSales);
     }
+
+    public void IncrementDepositRecoveries()
+        => Interlocked.Increment(ref depositRecoveries);
 
     public void SetBalance(decimal value)
     {

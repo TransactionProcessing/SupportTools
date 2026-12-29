@@ -15,16 +15,28 @@ public class MerchantRuntime
     private readonly ISecurityServiceClient SecurityServiceClient;
     private readonly IEfRepository Repository;
     private readonly MerchantMetrics Metrics;
-    private readonly ConcurrentDictionary<Guid, decimal> PendingDepositBalances = new();
+    private const int DepositConfirmationAttempts = 3;
+    private static readonly TimeSpan DepositRecoveryCooldown = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<Guid, PendingDeposit> PendingDeposits = new();
+    private readonly TimeProvider Clock;
+    private sealed class PendingDeposit(string reference, DateTimeOffset submittedAt)
+    {
+        public string Reference { get; } = reference;
+        public DateTimeOffset SubmittedAt { get; } = submittedAt;
+        public int Checks { get; set; }
+        public bool Recovering { get; set; }
+    }
     public MerchantRuntime(IApiClient apiClient,
                            ISecurityServiceClient securityServiceClient,
                            IEfRepository repository,
-                           MerchantMetrics metrics)
+                           MerchantMetrics metrics,
+                           TimeProvider? clock = null)
     {
         ApiClient = apiClient;
         this.SecurityServiceClient = securityServiceClient;
         Repository = repository;
         this.Metrics = metrics;
+        Clock = clock ?? TimeProvider.System;
     }
 
     private TokenResponse? CurrentServiceToken;
@@ -276,30 +288,69 @@ public class MerchantRuntime
         await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, balance);
         Metrics.SetBalance(cfg.MerchantId, balance);
 
-        // Do not issue another deposit or resume sales until the host reports
-        // the balance expected from the last accepted deposit.
-        if (PendingDepositBalances.TryGetValue(cfg.MerchantId, out decimal expectedBalance))
+        // A balance can change independently of a deposit. Confirm its reference
+        // in host history, then use the current balance for sale decisions.
+        if (PendingDeposits.TryGetValue(cfg.MerchantId, out var pending))
         {
-            if (balance < expectedBalance)
+            Result<bool>? confirmation = null;
+            try
             {
-                Logger.LogWarning($"Deposit for merchant {cfg.MerchantName} was accepted but is not yet reflected by the host; skipping sale cycle.");
-                return;
+                confirmation = await ApiClient.IsDepositConfirmed(
+                    cfg, serviceToken, pending.Reference, pending.SubmittedAt, cancellationToken);
             }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                Logger.LogError($"Could not check deposit {pending.Reference} for merchant {cfg.MerchantName}.", ex);
+            }
+            if (confirmation?.Value is Success<bool> { Value: true })
+            {
+                PendingDeposits.TryRemove(cfg.MerchantId, out _);
+                Logger.LogInformation($"Confirmed deposit {pending.Reference} for merchant {cfg.MerchantName}.");
 
-            PendingDepositBalances.TryRemove(cfg.MerchantId, out _);
+                // The deposit may have landed after the balance read above.
+                // Refresh before making another funding or sale decision.
+                Result<decimal> refreshed = await ApiClient.GetBalance(cfg, serviceToken, cancellationToken);
+                if (refreshed.Value is not Success<decimal> { Value: var confirmedBalance })
+                {
+                    Logger.LogWarning($"Could not refresh balance after confirming deposit {pending.Reference} for merchant {cfg.MerchantName}; skipping sale cycle.");
+                    return;
+                }
+
+                balance = confirmedBalance;
+                await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, balance);
+                Metrics.SetBalance(cfg.MerchantId, balance);
+            }
+            else
+            {
+                pending.Checks++;
+                if (!pending.Recovering && pending.Checks >= DepositConfirmationAttempts)
+                {
+                    pending.Recovering = true;
+                    Metrics.IncrementDepositRecoveries(cfg.MerchantId);
+                    Logger.LogWarning($"Deposit {pending.Reference} for merchant {cfg.MerchantName} remains unconfirmed after {pending.Checks} checks. Resuming sales with the observed balance; holding further deposits during cooldown.");
+                }
+
+                if (!pending.Recovering)
+                    return;
+
+                if (Clock.GetUtcNow() - pending.SubmittedAt >= DepositRecoveryCooldown)
+                {
+                    PendingDeposits.TryRemove(cfg.MerchantId, out _);
+                    Logger.LogWarning($"Deposit {pending.Reference} for merchant {cfg.MerchantName} remains unconfirmed after cooldown. Re-evaluating funding from the current host balance.");
+                }
+            }
         }
 
         // Restore the configured minimum before attempting another sale.
-        if (balance < cfg.DepositThreshold)
+        if (balance < cfg.DepositThreshold && !PendingDeposits.ContainsKey(cfg.MerchantId))
         {
-            Result depositResult = await ApiClient.SendDeposit(cfg, serviceToken, cfg.DepositAmount, cancellationToken);
-            if (!depositResult.IsSuccess())
-            {
-                Logger.LogWarning($"Automatic deposit failed for merchant {cfg.MerchantName}; skipping sale cycle.");
-                return;
-            }
+            await SendAutomaticDeposit(cfg, serviceToken, cancellationToken);
+            return;
+        }
 
-            PendingDepositBalances[cfg.MerchantId] = balance + cfg.DepositAmount;
+        if (balance <= 0)
+        {
+            Logger.LogWarning($"Merchant {cfg.MerchantName} has no available balance while a deposit is pending.");
             return;
         }
 
@@ -346,17 +397,27 @@ public class MerchantRuntime
         await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, newBalance);
         Metrics.SetBalance(cfg.MerchantId, newBalance);
 
-        if (sale.Authorised && newBalance < cfg.DepositThreshold)
+        if (sale.Authorised && newBalance < cfg.DepositThreshold && !PendingDeposits.ContainsKey(cfg.MerchantId))
         {
-            Result depositResult = await ApiClient.SendDeposit(cfg, serviceToken, cfg.DepositAmount, cancellationToken);
-            if (!depositResult.IsSuccess())
-            {
-                Logger.LogWarning($"Automatic deposit failed for merchant {cfg.MerchantName}.");
-                return;
-            }
-
-            PendingDepositBalances[cfg.MerchantId] = newBalance + cfg.DepositAmount;
+            await SendAutomaticDeposit(cfg, serviceToken, cancellationToken);
         }
+    }
+
+    private async Task SendAutomaticDeposit(MerchantConfig cfg, TokenResponse token, CancellationToken cancellationToken)
+    {
+        string reference = $"AutoDeposit-{Guid.NewGuid():N}";
+        DateTimeOffset submittedAt = Clock.GetUtcNow();
+        // A failed response can be ambiguous if the host accepted the request
+        // before the connection failed. Keep the reference for reconciliation.
+        PendingDeposits[cfg.MerchantId] = new PendingDeposit(reference, submittedAt);
+        Result result = await ApiClient.SendDeposit(cfg, token, cfg.DepositAmount, reference, cancellationToken);
+        if (!result.IsSuccess())
+        {
+            Logger.LogWarning($"Automatic deposit {reference} returned a failure for merchant {cfg.MerchantName}; checking host history before further deposits.");
+            return;
+        }
+
+        Logger.LogInformation($"Automatic deposit {reference} accepted for merchant {cfg.MerchantName}.");
     }
 
     private static double NextDouble()
