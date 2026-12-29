@@ -133,7 +133,7 @@ public sealed class MerchantRuntimeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RunAsync_recovers_from_a_deposit_followed_by_a_concurrent_debit(bool historyConfirms)
+    public async Task RunAsync_rechecks_balance_after_deposit_confirmation_or_recovery(bool historyConfirms)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -162,7 +162,11 @@ public sealed class MerchantRuntimeTests
         api.Setup(client => client.SendLogon(config, token, 0, ct)).ReturnsAsync(Results.Ok());
         int balanceReads = 0;
         api.Setup(client => client.GetBalance(config, token, ct))
-            .Returns(() => Task.FromResult(Results.Ok(++balanceReads <= 2 ? 80m : historyConfirms ? 105m : 85m)));
+            // On the confirmation path the balance read immediately before
+            // history still predates the deposit. The next read includes it
+            // and a concurrent debit.
+            .Returns(() => Task.FromResult(Results.Ok(
+                ++balanceReads <= (historyConfirms ? 3 : 2) ? 80m : historyConfirms ? 105m : 85m)));
         string? reference = null;
         api.Setup(client => client.SendDeposit(config, token, 50m, It.IsAny<string>(), ct))
             .Callback<MerchantConfig, TokenResponse, decimal, string, CancellationToken>((_, _, _, value, _) => reference = value)
@@ -176,6 +180,8 @@ public sealed class MerchantRuntimeTests
         api.Setup(client => client.SendSale(config, token, product, 10m, It.IsAny<int>(), ct))
             .Returns(() =>
             {
+                if (historyConfirms)
+                    balanceReads.ShouldBeGreaterThanOrEqualTo(4);
                 cancellation.Cancel();
                 return Task.FromResult(Results.Ok(new SaleResponse(true)));
             });

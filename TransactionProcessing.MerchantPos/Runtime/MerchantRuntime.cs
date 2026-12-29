@@ -306,6 +306,19 @@ public class MerchantRuntime
             {
                 PendingDeposits.TryRemove(cfg.MerchantId, out _);
                 Logger.LogInformation($"Confirmed deposit {pending.Reference} for merchant {cfg.MerchantName}.");
+
+                // The deposit may have landed after the balance read above.
+                // Refresh before making another funding or sale decision.
+                Result<decimal> refreshed = await ApiClient.GetBalance(cfg, serviceToken, cancellationToken);
+                if (refreshed.Value is not Success<decimal> { Value: var confirmedBalance })
+                {
+                    Logger.LogWarning($"Could not refresh balance after confirming deposit {pending.Reference} for merchant {cfg.MerchantName}; skipping sale cycle.");
+                    return;
+                }
+
+                balance = confirmedBalance;
+                await Repository.UpdateBalance(cfg.MerchantId, cfg.MerchantName, balance);
+                Metrics.SetBalance(cfg.MerchantId, balance);
             }
             else
             {
