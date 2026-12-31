@@ -29,7 +29,7 @@
     <PackageReference Include="TransactionProcessing.Shared" Version="2026.11.7" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
     <PackageReference Include="TransactionProcessor.Client" Version="2026.10.3.448" />
-    <PackageReference Include="TransactionProcessing.UnionResults" Version="2026.11.7" />
+    <PackageReference Include="TransactionProcessing.UnionResults" Version="2026.11.9" />
   </ItemGroup>
 
   <ItemGroup>
