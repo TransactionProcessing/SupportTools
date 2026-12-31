@@ -39,8 +39,12 @@ jobs:
           dotnet restore "HealthMonitoring/HealthMonitoring.Tests/HealthMonitoring.Tests.csproj" "${sources[@]}"
           dotnet restore "TransactionProcessing.MerchantFileProcessor.Tests/TransactionProcessing.MerchantFileProcessor.Tests.csproj" "${sources[@]}"
           dotnet restore "TransactionProcessing.MerchantPos.Tests/TransactionProcessing.MerchantPos.Tests.csproj" "${sources[@]}"
+          dotnet restore "StreamManagementTool/StreamManagementTool.csproj" "${sources[@]}"
+          dotnet restore "TransactionProcessor.SystemSetupTool/TransactionProcessor.SystemSetupTool.csproj" "${sources[@]}"
+          dotnet restore "ScheduledTasks/DailySupportCheck/KurrentDbClient/KurrentDbClient.csproj" "${sources[@]}"
+          dotnet restore "SqlServerAgentJobDeploymentTool/SqlServerAgentJobDeploymentTool.csproj" -p:EnableWindowsTargeting=true "${sources[@]}"
       - name: Log in to Docker Hub
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
@@ -61,6 +65,10 @@ jobs:
           dotnet build "HealthMonitoring/HealthMonitoring.Tests/HealthMonitoring.Tests.csproj" --configuration Release --no-restore
           dotnet build "TransactionProcessing.MerchantFileProcessor.Tests/TransactionProcessing.MerchantFileProcessor.Tests.csproj" --configuration Release --no-restore
           dotnet build "TransactionProcessing.MerchantPos.Tests/TransactionProcessing.MerchantPos.Tests.csproj" --configuration Release --no-restore
+          dotnet build "StreamManagementTool/StreamManagementTool.csproj" --configuration Release --no-restore
+          dotnet build "TransactionProcessor.SystemSetupTool/TransactionProcessor.SystemSetupTool.csproj" --configuration Release --no-restore
+          dotnet build "ScheduledTasks/DailySupportCheck/KurrentDbClient/KurrentDbClient.csproj" --configuration Release --no-restore
+          dotnet build "SqlServerAgentJobDeploymentTool/SqlServerAgentJobDeploymentTool.csproj" --configuration Release --no-restore -p:EnableWindowsTargeting=true
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
             mkdir -p TestResults/sonar
             for project in \
