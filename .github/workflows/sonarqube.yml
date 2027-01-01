@@ -60,7 +60,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; then
             coverage_args+=(/d:sonar.cs.vscoveragexml.reportsPaths="TestResults/sonar/*.xml")
           fi
-          dotnet sonarscanner begin /k:"$SONAR_PROJECT_KEY" /o:"$SONAR_ORGANIZATION" /d:sonar.token="$SONAR_TOKEN" "${coverage_args[@]}"
+          dotnet sonarscanner begin /k:"$SONAR_PROJECT_KEY" /o:"$SONAR_ORGANIZATION" /d:sonar.token="$SONAR_TOKEN" "${coverage_args[@]}" /d:sonar.projectBaseDir="$GITHUB_WORKSPACE" /d:sonar.exclusions="**/appsettings*.json,**/*.yml"
           dotnet build "CentralLogging.Tests/CentralLogging.Tests.csproj" --configuration Release --no-restore
           dotnet build "HealthMonitoring/HealthMonitoring.Tests/HealthMonitoring.Tests.csproj" --configuration Release --no-restore
           dotnet build "TransactionProcessing.MerchantFileProcessor.Tests/TransactionProcessing.MerchantFileProcessor.Tests.csproj" --configuration Release --no-restore
