@@ -14,8 +14,7 @@ permissions:
 jobs:
   analysis:
     if: vars.SONAR_PROJECT_KEY != '' && vars.SONAR_ORGANIZATION != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    # Switch to @main after org-ci-workflows PR #23 merges.
-    uses: TransactionProcessing/org-ci-workflows/.github/workflows/sonar.yml@codex/sonar-repository-exclusions
+    uses: TransactionProcessing/org-ci-workflows/.github/workflows/sonar.yml@main
     with:
       projectKey: ${{ vars.SONAR_PROJECT_KEY }}
       organisation: ${{ vars.SONAR_ORGANIZATION }}
